@@ -51,20 +51,7 @@ class MarketDataMixin:
         row = self._quote_for(args)
         checked_at = trading_calendar._now()
         book = quotes.top_of_book(row)
-        bid, ask = book["bid"], book["ask"]
-        if bid is None and ask is None:
-            status = "unavailable"
-        elif bid is None:
-            status = "ask_only"
-        elif ask is None:
-            status = "bid_only"
-        elif bid > ask:
-            status = "crossed"
-        elif None in (book["bid_quantity"], book["ask_quantity"]):
-            status = "partial"
-        else:
-            status = "available"
-
+        status = quotes.book_status(book)
         records = [dict(level=1, status=status, **book)]
         records.extend(dict(level=i, status="unsupported") for i in range(2, levels + 1))
         frame = pd.DataFrame(records).astype({

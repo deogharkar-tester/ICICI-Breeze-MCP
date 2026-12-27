@@ -111,3 +111,20 @@ def top_of_book(row):
         ask_quantity=_number(row.get("best_offer_quantity"), quantity=True),
         spread=float(Decimal(str(ask)) - Decimal(str(bid))) if bid and ask and ask >= bid else None,
     )
+
+
+def book_status(book):
+    bid, ask = book["bid"], book["ask"]
+    if bid is None and ask is None:
+        return "unavailable"
+    elif bid is None:
+        return "ask_only"
+    elif ask is None:
+        return "bid_only"
+    elif bid > ask:
+        return "crossed"
+    elif None in (book["bid_quantity"], book["ask_quantity"]):
+        return "partial"
+    else:
+        return "available"
+

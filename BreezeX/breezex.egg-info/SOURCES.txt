@@ -6,6 +6,7 @@ breezex/authentication.py
 breezex/client.py
 breezex/config.py
 breezex/contracts.py
+breezex/depth.py
 breezex/exceptions.py
 breezex/expired.py
 breezex/expiry.py
@@ -17,6 +18,7 @@ breezex/instrument_cache.py
 breezex/instrument_frame.py
 breezex/instrument_master.py
 breezex/instruments.py
+breezex/live_candles.py
 breezex/logger.py
 breezex/market_data.py
 breezex/max_pain.py
@@ -30,6 +32,7 @@ breezex/requests.py
 breezex/stream.py
 breezex/stream_tokens.py
 breezex/symbol_mapper.py
+breezex/ticks.py
 breezex/trading_calendar.py
 breezex/volatility.py
 breezex.egg-info/PKG-INFO

@@ -4,10 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "breezex"
-version = "0.5.3"
+version = "0.6.0"
 requires-python = ">=3.11"
 dependencies = ["pandas>=2.2", "tzdata"]
-description = "Read-only ICICI Direct Breeze client"
+description = "Unofficial read-only Python client for the ICICI Direct Breeze API with live quotes, historical data, and options analytics"
+authors = [{ name = "Devendra Deogharkar" }]
+readme = "README.md"
+keywords = ["Breeze"]
+classifiers = [
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
+
+[project.urls]
+Repository = "https://github.com/deogharkar-tester/ICICI-Breeze-MCP/tree/ICICI-Breeze-Library/BreezeX"
+Documentation = "https://github.com/deogharkar-tester/ICICI-Breeze-MCP/blob/ICICI-Breeze-Library/BreezeX/README.md"
 
 [tool.setuptools]
 packages = ["breezex"]

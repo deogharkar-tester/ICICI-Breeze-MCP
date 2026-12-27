@@ -1,8 +1,13 @@
-# BreezeX 0.5.3
+# BreezeX 0.6.0
+
+BreezeX is an independent, unofficial, read-only Python client for the ICICI Direct Breeze API.
+It does not place, modify, or cancel orders. Use your own credentials and review
+[ICICI Direct's restrictions on third-party trading integrations](https://www.icicidirect.com/faqs/fno/how-can-i-use-a-third-party-platform-to-trade-via-breeze-api)
+before use. Never share your API secret or session token.
 
 Install from this directory into any Python 3.11+ strategy environment with
 `python -m pip install .`. Run `python example.py` here for a read-only demo.
-For optional market WebSocket connections see [Phase 5](PHASE5.md).
+For optional WebSocket connections, live LTP, depth callbacks, in-memory caching, live candles, automatic reconnection and freshness monitoring see [Phase 5](PHASE5.md).
 
 ## Authentication
 
@@ -199,7 +204,7 @@ the following modules. Each method uses the calling client's session.
 | options | Call and put alignment and ATM selection |
 | portfolio | Positions, holdings, funds, margins and order book |
 
-See [Phase 4 validation](VALIDATION_PHASE4.md), [Phase 3 validation](VALIDATION_PHASE3.md), [Phase 2 validation](VALIDATION_PHASE2.md) and [Phase 1 validation](VALIDATION.md) for checks and limitations.
+See [Phase 5 validation](VALIDATION_PHASE5.md), [Phase 4 validation](VALIDATION_PHASE4.md), [Phase 3 validation](VALIDATION_PHASE3.md), [Phase 2 validation](VALIDATION_PHASE2.md) and [Phase 1 validation](VALIDATION.md) for checks and limitations.
 
 ## NSE symbol mapping
 

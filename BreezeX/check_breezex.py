@@ -34,9 +34,10 @@ def main():
     methods = {name for name, fn in inspect.getmembers(BreezeX, inspect.isfunction)
                if not name.startswith("_")}
     if not args.websocket:
-        methods -= {"ws_connect", "ws_disconnect", "is_ws_connected", "get_ws_status",
+        methods -= {"get_live_freshness", "ws_connect", "ws_disconnect", "is_ws_connected", "get_ws_status",
                     "ws_subscribe", "ws_unsubscribe", "ws_unsubscribe_all", "get_ws_subscriptions",
-                    "get_live_ltp", "set_tick_callback", "wait_for_tick", "get_tick_stats"}
+                    "get_live_ltp", "set_tick_callback", "wait_for_tick", "get_tick_stats",
+                    "set_depth_callback", "wait_for_depth", "get_depth_stats", "get_live_depth", "get_live_candles"}
     results = {}
 
     def report(name, status, detail=""):
@@ -79,17 +80,35 @@ def main():
             check("get_ws_status", lambda: t.get_ws_status()["status"] == "connected", "local")
             check("ws_subscribe", lambda: len(t.ws_subscribe(["RELIANCE", "NIFTY"])) == 2, "local joins")
             check("get_ws_subscriptions", lambda: len(t.get_ws_subscriptions()["quote"]) == 2, "local")
+            check("get_live_freshness", lambda: set(t.get_live_freshness()) == {"NIFTY", "RELIANCE"}, "local")
             check("set_tick_callback", lambda: t.set_tick_callback(None) is None, "local")
             check("wait_for_tick", lambda: isinstance(t.wait_for_tick(timeout=.5), (dict, type(None))),
                   "bounded wait, timeout allowed")
             check("get_live_ltp", lambda: isinstance(t.get_live_ltp("NIFTY", timeout=.5), (float, type(None))),
                   "bounded wait, timeout allowed")
+            check("get_live_candles", lambda: "is_closed" in t.get_live_candles("NIFTY", 5),
+                  "local, empty outside session allowed")
             check("get_tick_stats", lambda: t.get_tick_stats()["received"] >= 0, "local")
+            check("set_depth_callback", lambda: t.set_depth_callback(None) is None, "local")
+            if t.is_ws_connected():
+                t.ws_subscribe("RELIANCE", feed="depth")
+                check("wait_for_depth", lambda: isinstance(t.wait_for_depth(timeout=.5), (dict, type(None))),
+                      "bounded wait, timeout allowed")
+                check("get_live_depth", lambda: isinstance(t.get_live_depth("RELIANCE", timeout=.5),
+                                                           (pd.DataFrame, type(None))),
+                      "bounded wait, timeout allowed")
+                check("get_depth_stats", lambda: t.get_depth_stats()["received"] >= 0, "local")
+                t.ws_unsubscribe_all(feed="depth")
             check("ws_unsubscribe", lambda: len(t.ws_unsubscribe("RELIANCE")) == 1, "local leave")
             check("ws_unsubscribe_all", lambda: t.ws_unsubscribe_all() == 1, "local cleanup")
         finally:
             check("ws_disconnect", lambda: t.ws_disconnect() is None and not t.is_ws_connected())
 
+    check("get_cached_tick", lambda: t.get_cached_tick("NIFTY") is None, "empty after disconnect")
+    check("get_cached_ltp", lambda: t.get_cached_ltp("NIFTY") is None, "empty after disconnect")
+    check("get_cached_ltp_data", lambda: t.get_cached_ltp_data("NIFTY") == {"NIFTY": None}, "local")
+    check("get_cached_depth", lambda: t.get_cached_depth("RELIANCE") is None, "local")
+    check("clear_live_cache", lambda: t.clear_live_cache() == 0, "local")
     check("refresh_instruments", lambda: t.refresh_instruments(force=False)["fresh"], "daily check")
     check("get_instrument_status", lambda: t.get_instrument_status()["available"], "local")
 

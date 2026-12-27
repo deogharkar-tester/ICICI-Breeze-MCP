@@ -20,13 +20,13 @@ def main():
 
     client.set_tick_callback(display)
     try:
-        client.ws_connect()
+        client.ws_connect(auto_reconnect=True)
         print("Requested", client.ws_subscribe(args.symbols), flush=True)
         elapsed = 0
         while not args.seconds or elapsed < args.seconds:
             sleep(1)
             elapsed += 1
-            if not client.is_ws_connected():
+            if client.get_ws_status()["status"] not in ("connected", "reconnecting"):
                 raise SystemExit("Socket disconnected.")
     finally:
         client.ws_disconnect()

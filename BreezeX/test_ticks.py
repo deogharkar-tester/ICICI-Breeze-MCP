@@ -114,3 +114,34 @@ class TickTests(TestCase):
         for bad in (True, -1, float("nan"), "1"):
             with self.assertRaises(ValidationError):
                 self.t.wait_for_tick(timeout=bad)
+
+    def test_slow_consumer_and_cancelled_queue(self):
+        started, release, finished = Event(), Event(), Event()
+        seen = []
+        def callback(tick):
+            seen.append(tick["ltp"])
+            started.set()
+            release.wait(2)
+            if tick["ltp"] == 5000:
+                finished.set()
+        self.t.set_tick_callback(callback)
+        self.send(packet(last=1))
+        self.assertTrue(started.wait(1))
+        try:
+            for value in range(2, 1028):
+                self.send(packet(last=value))
+            self.assertEqual(self.t.get_tick_stats()["dropped_callbacks"], 2)
+            self.t.ws_unsubscribe("NIFTY")
+            self.send(packet("4.1!123", 5000, 23))
+        finally:
+            release.set()
+        self.assertTrue(finished.wait(1))
+        self.assertEqual(seen, [1, 5000])
+
+    def test_wait_cancelled_on_leave(self):
+        with ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(self.t.wait_for_tick, "NIFTY", timeout=2)
+            self.waiters(1)
+            self.t.ws_unsubscribe("NIFTY")
+            with self.assertRaises(NetworkError):
+                pending.result(timeout=1)
