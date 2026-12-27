@@ -1,0 +1,9 @@
+Metadata-Version: 2.4
+Name: breezex
+Version: 0.5.3
+Summary: Read-only ICICI Direct Breeze client
+Requires-Python: >=3.11
+Requires-Dist: pandas>=2.2
+Requires-Dist: tzdata
+Provides-Extra: websocket
+Requires-Dist: python-socketio[client]<6,>=5.11; extra == "websocket"

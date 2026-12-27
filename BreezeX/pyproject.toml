@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "breezex"
+version = "0.5.3"
+requires-python = ">=3.11"
+dependencies = ["pandas>=2.2", "tzdata"]
+description = "Read-only ICICI Direct Breeze client"
+
+[tool.setuptools]
+packages = ["breezex"]
+
+[project.optional-dependencies]
+websocket = ["python-socketio[client]>=5.11,<6"]
