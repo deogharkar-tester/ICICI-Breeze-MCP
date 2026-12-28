@@ -14,4 +14,7 @@ class Session:
             raise ConfigurationError("Supply a Breeze key, secret and login token together.")
         self.values = tuple(v.strip() for v in values)
         self.token = None
+        self.exit_requests = {}
+        self.order_exchanges = {}  # Read routing survives cancellation and uncertain writes.
+        self.live_orders = {}  # Confirmed submissions for this session, guarded by lock.
         self.lock = RLock()

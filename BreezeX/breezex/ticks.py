@@ -6,6 +6,7 @@ from threading import Condition, Thread
 from time import monotonic
 
 from .live_candles import CandleBook
+from .placement import PaperBook
 from .exceptions import NetworkError, ValidationError
 from .symbol_mapper import normalize
 from .trading_calendar import IST, _now
@@ -39,6 +40,7 @@ def broker_time(stamp):
 
 class TickRouter:
     def __init__(self, feed="quote", parser=_parse):
+        self.paper = PaperBook() if feed == "quote" else None
         self.feed = feed
         self.parser = parser
         # Never take the socket lifecycle lock from a transport callback.
@@ -197,6 +199,8 @@ class TickRouter:
             # callback queue is full. Consumers receive independent copies.
             self.latest[token] = (monotonic(), tick)
             self.stats["received"] += 1
+            if self.paper is not None:
+                self.paper.observe(route, tick)
             if token in self.candles:
                 self.candles[token].observe(tick, packet)
             for routes, output in self.waiters.values():

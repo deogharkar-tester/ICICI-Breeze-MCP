@@ -1,5 +1,0 @@
-pandas>=2.2
-tzdata
-
-[websocket]
-python-socketio[client]<6,>=5.11

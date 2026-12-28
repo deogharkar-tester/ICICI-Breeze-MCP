@@ -1,13 +1,70 @@
-# BreezeX 0.6.0
+# BreezeX 0.7.0
 
-BreezeX is an independent, unofficial, read-only Python client for the ICICI Direct Breeze API.
-It does not place, modify, or cancel orders. Use your own credentials and review
+BreezeX is an independent, unofficial Python client for the ICICI Direct Breeze API.
+**PAPER is the default. LIVE can place, modify and cancel real orders and submit position exits.** Use your own credentials and review
 [ICICI Direct's restrictions on third-party trading integrations](https://www.icicidirect.com/faqs/fno/how-can-i-use-a-third-party-platform-to-trade-via-breeze-api)
 before use. Never share your API secret or session token.
 
-Install from this directory into any Python 3.11+ strategy environment with
-`python -m pip install .`. Run `python example.py` here for a read-only demo.
-For optional WebSocket connections, live LTP, depth callbacks, in-memory caching, live candles, automatic reconnection and freshness monitoring see [Phase 5](PHASE5.md).
+## What's new in 0.7.0
+
+Phase 6 completes the [order management workflow](docs/PHASE6.md), including paper trading,
+order tracking, stop-loss and target orders, trailing stops, position exits, batch cancellation
+and real-time order updates.
+
+The source tree now separates manual checks, automated tests, examples and guides.
+Existing strategies still use `from breezex import BreezeX`.
+The latest [validation](docs/VALIDATION_PHASE6.md) covered 338 offline tests, including
+108 order management tests. Live broker execution was outside the offline test scope.
+
+## Quick start
+
+From the BreezeX directory, use Python 3.11 or newer. Skip the first command if
+you already have a virtual environment.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[websocket]'
+```
+
+For REST only, install with `python -m pip install -e .` instead.
+After [configuring credentials](#authentication), run `python examples/example.py`
+for a read-only demo.
+
+## Project layout
+
+- [breezex/](breezex/) contains the installable library.
+- [checks/](checks/) contains manual validation scripts. Some require credentials or live data.
+- [tests/](tests/) contains automated offline tests.
+- [examples/](examples/) contains runnable examples.
+- [docs/](docs/) contains phase guides and validation reports.
+
+## Offline validation
+
+From the BreezeX directory with the environment active, run the full suite,
+the focused order tests or the standalone paper order lifecycle check.
+
+```bash
+python -B -m unittest
+python -B -m unittest tests.test_orders tests.test_placement tests.test_order_updates tests.test_phase6
+python -B checks/check_phase6.py
+```
+
+The lifecycle check uses synthetic prices and dummy credentials and blocks broker requests.
+
+## Streaming and order safety
+
+For optional WebSocket connections, live LTP, depth callbacks, in-memory caching, live candles, automatic reconnection and freshness monitoring see [Phase 5](docs/PHASE5.md).
+
+Read [Phase 6](docs/PHASE6.md) before using place_order, place_stoploss_order, trailing_stoploss, place_target_order, modify_order, cancel_order, cancel_all_orders or get_order_status. An ambiguous outcome requires broker reconciliation.
+
+For paper and live order callbacks see [order updates](docs/PHASE6.md#point-14--real-time-order-updates-in-0614).
+
+For execution prices and trade records see [Phase 6 trade details](docs/PHASE6.md#point-7--execution-prices-and-trade-details-in-067).
+
+Identical unkeyed order submissions within five seconds raise DuplicateOrderError.
+Use one stable idempotency_key per placement signal for safe retries within the
+same client. See [execution safety and limits](docs/PHASE6.md#point-13--duplicate-prevention-in-0613).
 
 ## Authentication
 
@@ -169,21 +226,19 @@ Use Breeze codes or supply a mapping via `BreezeX(symbols={"ICICIBANK": "ICIBAN"
 Numeric indices resolve automatically. To override raw requests and chains, use
 `BreezeX(expiries={"NIFTY": ["2027-01-25"]})`. Index 0 selects its first entry.
 For NFO history use the underlying code plus expiry and optional side and strike.
-Generated symbols can also be used directly. Greeks and order execution are unavailable.
+Generated symbols can also be used directly. See Phase 6 for placement limitations.
 Chain rows align by strike. Missing fields remain NaN. ATM is the nearest returned strike to spot.
-Quotes are sequential snapshots, one read per distinct contract. See [multi-symbol prices and Phase 3](PHASE3.md) for pacing, missing prices and get_ltp_report.
+Quotes are sequential snapshots, one read per distinct contract. See [multi-symbol prices and Phase 3](docs/PHASE3.md) for pacing, missing prices and get_ltp_report.
 
 History accepts inclusive YYYY-MM-DD dates. Intraday defaults to the last seven days plus today,
 daily to the last 365 days plus today. Minute bars start at the scheduled session open
 with a possible partial last bar. Timestamps are timezone-naive IST. NFO history uses
 the segment close and the earlier expiry-day close for recognized index contracts.
-History windows consult the calendar, including known special weekend sessions. See [coverage and recovery](PHASE3.md#historical-range-retrieval).
+History windows consult the calendar, including known special weekend sessions. See [coverage and recovery](docs/PHASE3.md#historical-range-retrieval).
 Large ranges use sequential requests subject to the shared request budget.
 Verify coverage before backtesting, especially on special sessions.
 Account reads include get_positions(), get_holdings(), get_orderbook() for today's NSE orders
 by default, get_funds() and get_margins(). Fields follow Breeze responses.
-Run `python -m unittest` for offline tests after installation.
-
 
 ## Package layout
 
@@ -201,10 +256,15 @@ the following modules. Each method uses the calling client's session.
 | instruments | Symbol aliases, configured expiry lists and contract parameters |
 | market_data, quotes | Quote snapshots, freshness, best prices and last trades |
 | historical, history_ranges, history_cache, expired | Candle retrieval, coverage checks, caching, resampling and expired contract verification |
-| options | Call and put alignment and ATM selection |
+| contracts, expiry, pricing, symbol_mapper | Contract selection, expiry dates, strike ladders and tick sizes |
+| instrument_master, instrument_cache, instrument_frame, trading_calendar | Downloads, daily refresh, instrument search and trading sessions |
+| options, pcr, max_pain, volatility, greeks | Option chains, strike selection, PCR, Max Pain, implied volatility and Greeks |
+| stream, stream_tokens, ticks, depth, live_candles | WebSocket subscriptions, token lookup, live prices, depth and candle formation |
+| orders, placement, order_safety, exits | Order validation, placement, duplicate prevention and position exits |
+| order_tracking, trades, order_updates | Order status, execution prices, trade records and callbacks |
 | portfolio | Positions, holdings, funds, margins and order book |
 
-See [Phase 5 validation](VALIDATION_PHASE5.md), [Phase 4 validation](VALIDATION_PHASE4.md), [Phase 3 validation](VALIDATION_PHASE3.md), [Phase 2 validation](VALIDATION_PHASE2.md) and [Phase 1 validation](VALIDATION.md) for checks and limitations.
+See [Phase 6 validation](docs/VALIDATION_PHASE6.md), [Phase 5 validation](docs/VALIDATION_PHASE5.md), [Phase 4 validation](docs/VALIDATION_PHASE4.md), [Phase 3 validation](docs/VALIDATION_PHASE3.md), [Phase 2 validation](docs/VALIDATION_PHASE2.md) and [Phase 1 validation](docs/VALIDATION.md) for checks and limitations.
 
 ## NSE symbol mapping
 
@@ -233,7 +293,7 @@ code with BREEZE:. Reverse lookup returns the exchange symbol without the series
 
 Unknown plain names raise InvalidSymbolError in get_stock_code. Quote and history
 methods still pass unrecognized plain names to the broker for compatibility.
-Mapping does not guarantee that a contract is active or tradable. Run `python check_symbols.py` for cached round trips,
+Mapping does not guarantee that a contract is active or tradable. Run `python checks/check_symbols.py` for cached round trips,
 or add `--live` to test five quotes and hourly RELIANCE history.
 
 ## Index symbol mapping
@@ -262,7 +322,7 @@ Index lookups ignore whitespace and case. Custom aliases and exact equity
 names take precedence. Use `INDEX:NIFTY AUTO` to explicitly select an index.
 The shared placeholder SEM is ignored. Reverse lookup returns the master name.
 The same mapping applies to option-chain underlyings where contracts exist.
-The symbol generators below select expiries from the NFO master. Run `python check_indices.py` to
+The symbol generators below select expiries from the NFO master. Run `python checks/check_indices.py` to
 check the local snapshot or add `--live` to check the six primary aliases
 against quotes and daily history. Startup may refresh a stale cache.
 
@@ -309,7 +369,7 @@ expiry (date or YYYY-MM-DD), option_type, strike_price and limit. Use
 get_expiry_date to resolve a numeric slot before searching. No match returns
 an empty frame with the same columns. Sort explicitly for chronological results.
 
-Run `python check_instruments.py --all` to validate source identifiers,
+Run `python checks/check_instruments.py --all` to validate source identifiers,
 contract metadata, symbols and temporary CSV round trips. Add
 `--export instrument_master.csv` to retain a new file without overwriting an existing file.
 
@@ -346,7 +406,7 @@ permits the raw cash value for inspection. Confirm it independently before use.
 
 Rounding uses decimal arithmetic and returns a float. Modes are nearest (half
 up), down and up. Use decimal strings for exact input prices.
-Run `python check_pricing.py --all` to compare listed contracts and strike
+Run `python checks/check_pricing.py --all` to compare listed contracts and strike
 ladders against the cached NFO master. This is a consistency check against the
 source data, not an independent exchange reconciliation.
 
@@ -376,7 +436,7 @@ conflicting lot values for an exact contract raise InvalidInstrumentMasterError.
 No cash-market lot or hardcoded fallback is substituted. Stale cache fallbacks
 can contain older sizes. Check get_instrument_status() for source timestamps.
 
-Run `python check_lot_sizes.py` for examples, or add `--all` to compare
+Run `python checks/check_lot_sizes.py` for examples, or add `--all` to compare
 each unexpired contract with the LotSize column in the local NFO CSV.
 This checks mapping consistency, not independent exchange confirmation.
 
@@ -415,9 +475,9 @@ one contract across rollover, capture an ISO date once and reuse it.
 Lookup methods and symbol generators read the master directly. User-supplied
 expiry lists override only raw requests and chains for the exact key, without
 automatic rollover. Check cache freshness in long-running processes.
-Run `python check_expiries.py` or add `--live` for read-only checks.
+Run `python checks/check_expiries.py` or add `--live` for read-only checks.
 See [NSE contract specifications](https://betanseapi.nseindia.com/static/products-services/equity-derivatives-contract-specifications)
-and [calendar sources](CALENDAR.md).
+and [calendar sources](docs/CALENDAR.md).
 
 ## Futures and options symbols
 
@@ -443,16 +503,16 @@ Generated examples are `NIFTY 29 DEC 2026 FUT` and
 FUT, FUTURE and FUTURES. A yearless string like `NIFTY 29 DEC 25300 CE`
 requires exactly one matching unexpired date. Keep the year when saving symbols.
 Pass a generated symbol by itself without extra expiry, strike or side arguments.
-For expired contracts use [get_expired_historical_data](PHASE3.md#expired-derivatives) with a fully dated symbol or explicit contract fields
+For expired contracts use [get_expired_historical_data](docs/PHASE3.md#expired-derivatives) with a fully dated symbol or explicit contract fields
 where broker data is available. Symbol generation is local after cache loading.
 
-Run `python check_contracts.py --strike 25300` with a listed strike.
+Run `python checks/check_contracts.py --strike 25300` with a listed strike.
 Add `--live` to verify LTP and hourly history for all three symbols. Use
 `--underlying`, `--expiry` and `--future-expiry` for other contracts.
 
 ## Trading calendar
 
-See [calendar utilities and sources](CALENDAR.md). Run `python check_calendar.py` offline.
+See [calendar utilities and sources](docs/CALENDAR.md). Run `python checks/check_calendar.py` offline.
 
 ## Daily shared instrument cache
 
@@ -490,7 +550,7 @@ Each successful refresh retains the previous snapshot on disk.
 
 ## Instrument master download
 
-Run `python download_master.py` or use the public download function. No account
+Run `python examples/download_master.py` or use the public download function. No account
 credentials are sent. The source is ICICI's [Security Master ZIP](https://directlink.icicidirect.com/NewSecurityMaster/SecurityMaster.zip).
 
 ```python
@@ -514,12 +574,12 @@ to preserve text tokens and leading zeros. A failed update raises
 InstrumentMasterError and leaves the last published metadata and files intact.
 Successful downloads retain previous snapshots until manually removed.
 
-See [advanced quotes and data freshness](PHASE3.md#advanced-quotes-and-data-freshness) for single quotes, DataFrames and strict freshness checks.
+See [advanced quotes and data freshness](docs/PHASE3.md#advanced-quotes-and-data-freshness) for single quotes, DataFrames and strict freshness checks.
 
-See [market depth](PHASE3.md#market-depth) for best bids, offers and quantities.
+See [market depth](docs/PHASE3.md#market-depth) for best bids, offers and quantities.
 
-See [timeframes and candle accuracy](PHASE3.md#timeframes-and-candle-accuracy) for completed_only, include_quality and source intervals.
+See [timeframes and candle accuracy](docs/PHASE3.md#timeframes-and-candle-accuracy) for completed_only, include_quality and source intervals.
 
-Enable [persistent historical caching](PHASE3.md#historical-caching) with `use_cache=True` on either history method. Use `refresh_cache=True` for broker corrections.
+Enable [persistent historical caching](docs/PHASE3.md#historical-caching) with `use_cache=True` on either history method. Use `refresh_cache=True` for broker corrections.
 
-See [Phase 4](PHASE4.md) for option chains, strike selection, put-call ratios, Max Pain, implied volatility and Greeks.
+See [Phase 4](docs/PHASE4.md) for option chains, strike selection, put-call ratios, Max Pain, implied volatility and Greeks.

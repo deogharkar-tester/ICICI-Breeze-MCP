@@ -2,6 +2,7 @@
 from . import api, config
 from .authentication import Session
 from .client import BreezeX
+from .orders import OrderPreview
 from .instrument_master import download_instrument_master
 from .logger import configure_logging, disable_logging
 from .exceptions import (AuthenticationError, BreezeXError, ConfigurationError,
@@ -16,12 +17,13 @@ from .exceptions import (
     InvalidDateRangeError,
     InvalidContractError,
     MarketDataUnavailableError, StaleQuoteError,
-    BrokerError,
+    DuplicateOrderError, BatchCancellationError, BatchExitError, BrokerError, OrderOutcomeUnknown,
     InvalidResponseError,
     IncompleteHistoryError,
 )
 
 __all__ = [
+    "OrderPreview",
     "download_instrument_master", "InstrumentMasterError", "InstrumentDownloadError", "InvalidInstrumentMasterError",
     "CalendarUnavailableError", "ValidationError",
     "InvalidSymbolError",
@@ -30,7 +32,7 @@ __all__ = [
     "InvalidDateRangeError",
     "InvalidContractError",
     "MarketDataUnavailableError", "StaleQuoteError",
-    "BrokerError",
+    "DuplicateOrderError", "BatchCancellationError", "BatchExitError", "BrokerError", "OrderOutcomeUnknown",
     "InvalidResponseError",
     "IncompleteHistoryError",
     "configure_logging", "disable_logging", "BreezeX", "AuthenticationError", "BreezeXError", "ConfigurationError",

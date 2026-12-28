@@ -21,8 +21,10 @@ Exchange = Literal["NSE", "NFO"]
 Product = Literal["cash", "futures", "options"]
 Side = Literal["call", "put"]
 Interval = Literal["1second", "1minute", "5minute", "30minute", "1day"]
+# Standalone read endpoints used by the MCP adapter.
 routes = {"quotes", "historicalcharts", "optionchain", "dematholdings",
           "portfolioholdings", "portfoliopositions", "order", "funds", "margin"}
+_client_routes = routes | {"trades"}
 lock = Lock()
 session = None
 _active = ContextVar("breezex_session", default=None)
@@ -48,7 +50,7 @@ def fetch(path, data, headers, *, timeout=15):
             result = {}
         codes = {str(response.status), str(result.get("Status", 200))}
         # Breeze reports empty order windows as HTTP 200 with a null payload.
-        if (path == "order" and codes == {"200"} and result.get("Success") is None
+        if (path in ("order", "trades") and codes == {"200"} and result.get("Success") is None
                 and str(result.get("Error", "")).strip().lower().startswith("no data ")):
             return []
         if codes != {"200"} or result.get("Success") is None:
@@ -94,9 +96,9 @@ def session_key(state):
 
 def query(path, **params):
     global session
-    if path not in routes:
-        raise ValidationError("Unsupported endpoint")
     state = _active.get()
+    if path not in (_client_routes if state is not None else routes):
+        raise ValidationError("Unsupported endpoint")
     if state is None:
         # The standalone MCP entry points use environment credentials.
         from .config import names

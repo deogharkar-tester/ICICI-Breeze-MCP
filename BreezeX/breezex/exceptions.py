@@ -57,6 +57,11 @@ class BrokerError(BreezeXError):
     status = "broker_error"
 
 
+class OrderOutcomeUnknown(BrokerError):
+    """A submitted order may have reached the broker. Do not retry blindly."""
+    status = "order_outcome_unknown"
+
+
 class InvalidResponseError(BrokerError):
     status = "invalid_response"
 
@@ -115,3 +120,35 @@ class CalendarUnavailableError(BreezeXError):
 class StaleQuoteError(MarketDataUnavailableError):
     """The last trade could not be verified as fresh."""
     status = "stale_quote"
+
+
+class BatchExitError(BreezeXError):
+    """A batch stopped after one or more acknowledged submissions."""
+    status = "batch_exit_failed"
+
+    def __init__(self, submitted, failed_symbol, cause):
+        super().__init__("Exit batch interrupted. Reconcile submitted orders before retrying.")
+        self.submitted = dict(submitted)
+        self.failed_symbol = failed_symbol
+        self.cause = cause
+
+
+class BatchCancellationError(BreezeXError):
+    """Live cancellation stopped after one or more acknowledgements."""
+    status = "batch_cancellation_failed"
+
+    def __init__(self, acknowledged, failed_order_id, unattempted, cause):
+        super().__init__("Cancellation batch interrupted. Reconcile before retrying.")
+        self.acknowledged = list(acknowledged)
+        self.failed_order_id = failed_order_id
+        self.unattempted = list(unattempted)
+        self.cause = cause
+
+
+class DuplicateOrderError(ValidationError):
+    """An identical recent submission was suppressed."""
+    status = "duplicate_order"
+
+    def __init__(self, order_id):
+        super().__init__("Duplicate order blocked. Inspect the original order before submitting again.")
+        self.order_id = order_id

@@ -1,15 +1,17 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "breezex"
-version = "0.6.0"
+version = "0.7.0"
 requires-python = ">=3.11"
 dependencies = ["pandas>=2.2", "tzdata"]
-description = "Unofficial read-only Python client for the ICICI Direct Breeze API with live quotes, historical data, and options analytics"
+description = "Unofficial Python client for the ICICI Direct Breeze API with live quotes, options analytics, order placement, modification and cancellation"
 authors = [{ name = "Devendra Deogharkar" }]
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["Breeze"]
 classifiers = [
     "Intended Audience :: Developers",

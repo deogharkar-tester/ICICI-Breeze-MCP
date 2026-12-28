@@ -33,7 +33,8 @@ def _auth(session):
 
 
 class MarketStream:
-    def __init__(self):
+    def __init__(self, notifications=None):
+        self.notifications = notifications
         self.lock = RLock()
         self.policy = None
         self.cancel = Event()
@@ -57,10 +58,13 @@ class MarketStream:
                 router = self.depth if packet[0].startswith("4.2!") else self.ticks
                 router.receive(socket, packet)
 
-        self.ticks.attach(socket)
-        self.depth.attach(socket)
-        socket.on("stock", receive)
         lost = self.lost = Event()
+        if self.notifications is None:
+            self.ticks.attach(socket)
+            self.depth.attach(socket)
+            socket.on("stock", receive)
+        else:
+            socket.on("order", lambda *args: self.notifications.live(socket, *args))
 
         def disconnected(*args):
             lost.set()
@@ -207,7 +211,8 @@ class MarketStream:
         try:
             self.socket = _new_socket(timeout)
             self._attach(self.socket)
-            self.socket.connect(MARKET_URL, auth=_auth(client._session),
+            self.socket.connect(self.notifications.url if self.notifications else MARKET_URL,
+                                auth=_auth(client._session),
                                 headers={"User-Agent": "python-socketio[client]/socket"},
                                 transports=["websocket"], wait_timeout=timeout)
             if self.lost.is_set() or not self.socket.connected:
