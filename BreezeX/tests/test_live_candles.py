@@ -39,6 +39,26 @@ class LiveCandleTests(TestCase):
         data[-9] = quantity
         self.send(data)
 
+    def test_indicator_alignment_on_streamed_candles(self):
+        self.tick("09:15:01", 100, 1000)
+        self.tick("09:16:01", 102, 1020)
+        self.tick("09:17:01", 99, 1030)
+        bars = self.t.get_live_candles("NIFTY")
+        closed = self.t.calculate_indicator(bars, "CHANGE", completed_only=True)
+        self.assertEqual(closed.dropna().tolist(), [2])
+        self.assertTrue(pd.isna(closed.iloc[-1]))
+        self.assertEqual(self.t.calculate_indicator(bars, "CHANGE").iloc[-1], -3)
+
+    def test_volume_indicators_with_unknown_initial_volume(self):
+        self.tick("09:15:01", 100, 1000)
+        self.tick("09:16:01", 102, 1020)
+        self.tick("09:17:01", 99, 1030)
+        bars = self.t.get_live_candles("NIFTY")
+        self.assertTrue(pd.isna(self.t.vwap(bars).iloc[0]))
+        self.assertEqual(self.t.vwap(bars, completed_only=True).dropna().tolist(), [102])
+        self.assertEqual(self.t.obv(bars).dropna().tolist(), [20, 10])
+        self.assertEqual(self.t.volume_sma(bars, 2).dropna().tolist(), [15])
+
     def test_ohlc_volume_and_timeframes(self):
         self.tick("09:15:10", 100, 1000)
         self.tick("09:15:20", 102, 1010)
@@ -148,3 +168,119 @@ class LiveCandleTests(TestCase):
             self.assertEqual(bars[["open","high","low","close","tick_count"]].values.tolist(), expected)
             self.assertFalse(bars.is_partial.any())
             self.assertEqual(bars.volume.iloc[1:].tolist(), [row[-1]*5 for row in expected[1:]])
+
+    def test_live_indicator_snapshot(self):
+        self.assertIsNone(self.t.get_latest_indicator("NIFTY", "sma", period=2))
+        self.tick("09:15:01", 100)
+        self.tick("09:16:01", 102)
+        closed = self.t.get_latest_indicator("NIFTY", "sma", period=2)
+        self.assertTrue(pd.isna(closed["values"]["SMA"]))
+        live = self.t.get_latest_indicator("NIFTY", "sma", period=2, completed_only=False)
+        self.assertFalse(live["is_closed"])
+        self.assertEqual(live["values"], {"SMA": 101})
+        self.now = self.at("09:17")
+        result = self.t.get_live_indicator("NIFTY", "donchian_channel", period=2)
+        self.assertEqual(result.DC_UPPER.tolist()[-1], 102)
+        self.assertEqual(self.t.get_latest_indicator("NIFTY", "hl2", 2)["values"], {"HL2": 101})
+
+    def test_indicator_notifications(self):
+        from queue import Queue
+        events, ticks = Queue(), Queue()
+        self.t.set_tick_callback(ticks.put)
+        handle = self.t.subscribe_indicator("NIFTY", "sma", events.put, period=2)
+        self.tick("09:15:01", 100)
+        self.tick("09:16:01", 102)
+        self.assertTrue(pd.isna(events.get(timeout=2)["values"]["SMA"]))
+        self.assertEqual(ticks.get(timeout=2)["ltp"], 100)
+        self.tick("09:16:02", 104)
+        self.now = self.at("09:17")
+        event = events.get(timeout=3)
+        self.assertEqual(event["values"], {"SMA": 102})
+        self.assertEqual(event["candle_end"], pd.Timestamp("2026-12-28 09:17"))
+        self.assertTrue(self.t.unsubscribe_indicator(handle))
+        self.assertFalse(self.t.unsubscribe_indicator(handle))
+        self.assertEqual(len(self.t.get_live_candles("NIFTY")), 2)
+
+    def test_indicator_callback_failure_and_no_replay(self):
+        from queue import Queue
+        events = Queue()
+        self.tick("09:15:01", 99)
+        self.tick("09:16:01", 100)
+        self.t.subscribe_indicator("NIFTY", "hl2", Mock(side_effect=RuntimeError()))
+        self.t.subscribe_indicator("NIFTY", "hl2", events.put)
+        self.tick("09:17:01", 101)
+        self.assertEqual(events.get(timeout=2)["values"], {"HL2": 100})
+        self.assertEqual(self.t.get_tick_stats()["callback_errors"], 1)
+        self.t.ws_unsubscribe("NIFTY 50")
+        self.assertFalse(self.t._stream.ticks.watches)
+
+    def test_live_indicator_validation_and_cleanup(self):
+        for name, key, callback in [("NIFTY", "invalid", print), ("NIFTY", "ema", None),
+                                    ("RELIANCE", "ema", print)]:
+            with self.assertRaises(ValidationError):
+                self.t.subscribe_indicator(name, key, callback)
+        handle = self.t.subscribe_indicator("NIFTY", "rsi", Mock())
+        worker = self.t._stream.ticks.indicator_worker
+        self.t.ws_disconnect()
+        worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(self.t.unsubscribe_indicator(handle))
+
+    def test_partial_indicator_skipped(self):
+        self.tick("09:15:01", 100)
+        self.tick("09:17:01", 103)
+        self.now = self.at("09:19")
+        self.assertIsNone(self.t.get_latest_indicator("NIFTY", "hl2", 2))
+        self.assertTrue(self.t.get_latest_indicator("NIFTY", "hl2", 2, completed_only=False)["is_partial"])
+
+    def test_final_short_bar_without_next_tick(self):
+        from queue import Queue
+        events = Queue()
+        self.t.subscribe_indicator("NIFTY", "hl2", events.put, timeframe=60)
+        for minute in range(15, 30):
+            self.tick(f"15:{minute}", minute)
+        self.now = self.at("15:30")
+        event = events.get(timeout=3)
+        self.assertEqual(event["candle_end"], pd.Timestamp("2026-12-28 15:30"))
+        self.assertEqual(event["values"]["HL2"], 22)
+
+    def test_indicator_survives_automatic_reconnect(self):
+        from queue import Queue
+        from threading import Event
+        self.t.ws_disconnect()
+        old, new = Mock(connected=True), Mock(connected=True)
+        ready = Event()
+        new.emit.side_effect = lambda *args: ready.set()
+        events = Queue()
+        with patch("breezex.stream._new_socket", side_effect=[old, new]):
+            self.t.ws_connect(auto_reconnect=True, retry_delay=.01)
+            self.t.ws_subscribe("NIFTY")
+            handle = self.t.subscribe_indicator("NIFTY", "hl2", events.put)
+            old.connected = False
+            dict(c.args for c in old.on.call_args_list)["disconnect"]()
+            self.assertTrue(ready.wait(2))
+            self.assertTrue(self.t.is_ws_connected())
+            self.send = dict(c.args for c in new.on.call_args_list)["stock"]
+            self.tick("09:15:01", 105)
+            self.tick("09:16:01", 106)
+            self.assertEqual(events.get(timeout=2)["values"], {"HL2": 105})
+            self.assertTrue(self.t.unsubscribe_indicator(handle))
+
+    def test_historical_and_live_indicator_parity(self):
+        rows = []
+        for i in range(30):
+            stamp = f"09:{15+i:02d}:00"
+            price = 100 + i % 7
+            self.tick(stamp, price, 1000 + i * 10)
+            rows.append(dict(datetime=f"{self.day} {stamp}", open=price, high=price,
+                             low=price, close=price, volume=10))
+        self.now = self.at("09:45")
+        with patch("breezex.api.history", return_value={"data": rows}):
+            history = self.t.get_long_term_historical_data(
+                "NIFTY", "INDEX", 1, self.day, self.day, include_quality=True, completed_only=True)
+        expected = self.t.calculate_mtf_indicators(history, [5], {"ema": [3]})[5]
+        actual = self.t.get_live_indicator("NIFTY", "ema", timeframe=5, period=3).rename(columns={"EMA": "EMA_3"})
+        self.assertEqual(len(actual), 6)
+        for key in ("open", "high", "low", "close", "EMA_3"):
+            pd.testing.assert_series_equal(actual[key], expected[key], check_dtype=False)
+        self.assertEqual(actual.candle_end.tolist(), expected.candle_end.tolist())

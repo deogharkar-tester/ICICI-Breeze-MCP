@@ -1,17 +1,13 @@
 """Explicit limit exits against net paper fills or verified portfolio positions."""
-from collections import defaultdict
 from collections.abc import Mapping
-from datetime import date
-from decimal import Decimal, InvalidOperation
 from time import monotonic
 
 from . import api, placement, requests, trading_calendar as calendar
-from .contracts import master_date
 from .exceptions import (BatchExitError, BreezeXError, InvalidResponseError,
                          OrderOutcomeUnknown, ValidationError)
 from .instrument_frame import _frame
 from .order_tracking import _broker_snapshot
-from .portfolio import _exchange
+from .portfolio import _contract, _exchange, _live_positions, _paper_positions
 from .symbol_mapper import normalize
 
 
@@ -22,72 +18,6 @@ def _prices(values):
     if len(result) != len(values):
         raise ValidationError("Duplicate trading symbol in price mapping.")
     return result
-
-
-def _paper_positions(book):
-    net = defaultdict(int)
-    for record in book.orders.values():
-        if record["status"] == "FILLED":
-            order = record["order"]
-            net[order.tradingsymbol, order.exchange] += (
-                order.quantity if order.transaction_type == "BUY" else -order.quantity)
-    return {key: units for key, units in net.items() if units}
-
-
-def _contract(rows, row, exchange):
-    """Match an exact listed exchange contract, never an automatic expiry."""
-    code = str(row.get("stock_code", "")).strip().upper()
-    product = str(row.get("product_type", "")).upper()
-    matches = rows[(rows.stock_code == code) & (rows.exchange == exchange)]
-    if exchange == "NSE" and product == "CASH":
-        matches = matches[matches.series == "EQ"]
-    elif exchange == "NFO" and product in ("FUTURES", "OPTIONS"):
-        raw = str(row.get("expiry_date", "")).split("T")[0]
-        try:
-            day = date.fromisoformat(raw) if raw[:4].isdigit() else master_date(raw)
-            matches = matches[matches.expiry.dt.date == day]
-            if product == "FUTURES":
-                matches = matches[matches.instrument_type == "FUTURE"]
-            else:
-                side = {"CALL": "CE", "PUT": "PE", "CE": "CE", "PE": "PE"}[str(row.get("right")).upper()]
-                strike = Decimal(str(row.get("strike_price")))
-                matches = matches[(matches.option_type == side) &
-                                  matches.strike_price.map(lambda x: Decimal(str(x)) == strike)]
-        except (InvalidOperation, KeyError, ValueError, OverflowError):
-            raise InvalidResponseError("Invalid position contract.") from None
-    else:
-        raise ValidationError("Unsupported position product.")
-    if len(matches) != 1:
-        raise ValidationError("Cannot identify a unique listed position.")
-    return matches.iloc[0].trading_symbol
-
-
-def _live_positions(client, state, exchange):
-    data = api.call(state, api.positions)["data"]
-    if not isinstance(data, list) or any(not isinstance(r, dict) for r in data):
-        raise InvalidResponseError("Expected a portfolio position list.")
-    positions = {}
-    frame = _frame(client._instrument_dir)
-    for row in data:
-        segment = _exchange(row.get("exchange_code"))
-        if exchange and segment != exchange:
-            continue
-        try:
-            quantity = Decimal(str(row.get("quantity")))
-            if not quantity.is_finite() or abs(quantity) >= 10**18 or quantity != quantity.to_integral_value():
-                raise InvalidOperation
-        except InvalidOperation:
-            raise InvalidResponseError("Invalid position quantity.") from None
-        if not quantity:
-            continue
-        action = str(row.get("action")).upper()
-        if action not in ("BUY", "SELL") or (quantity < 0 and action != "SELL"):
-            raise InvalidResponseError("Cannot verify position direction.")
-        key = _contract(frame, row, segment), segment
-        if key in positions:
-            raise ValidationError("Ambiguous position rows for the same instrument.")
-        positions[key] = int(abs(quantity)) * (1 if action == "BUY" else -1)
-    return positions
 
 
 def _check_pending(client, state, order):

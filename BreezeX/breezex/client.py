@@ -14,10 +14,19 @@ from .pricing import PricingMixin
 from .symbol_mapper import normalize
 from .market_data import MarketDataMixin
 from .historical import HistoricalDataMixin
+from .indicators import IndicatorEngine
 from .options import OptionsMixin
 from .portfolio import PortfolioMixin
+from .pnl import PnlMixin
+from .charges import ChargesMixin
+from .journal import JournalMixin
+from .capital import CapitalLedger, CapitalMixin
 from .trading_calendar import TradingCalendarMixin
 from .orders import OrderMixin
+from .sizing import SizingMixin
+from .squareoff import KillState, SquareoffMixin
+from .trade_limits import TradeLimits, TradeLimitMixin
+from .loss_guard import DailyGuardMixin, DailyLimits
 from .order_updates import OrderUpdates, OrderUpdatesMixin
 from .order_safety import OrderSafety
 from .order_tracking import OrderTrackingMixin
@@ -25,11 +34,12 @@ from .trades import TradeMixin
 from .exits import ExitMixin
 
 
-class BreezeX(OrderUpdatesMixin, ExitMixin, TradeMixin, OrderTrackingMixin, OrderMixin, StreamMixin, InstrumentsMixin, InstrumentFrameMixin, ExpiryMixin, PricingMixin, MarketDataMixin, HistoricalDataMixin, OptionsMixin, PortfolioMixin, TradingCalendarMixin):
+class BreezeX(IndicatorEngine, JournalMixin, SquareoffMixin, TradeLimitMixin, DailyGuardMixin, CapitalMixin, SizingMixin, ChargesMixin, PnlMixin, OrderUpdatesMixin, ExitMixin, TradeMixin, OrderTrackingMixin, OrderMixin, StreamMixin, InstrumentsMixin, InstrumentFrameMixin, ExpiryMixin, PricingMixin, MarketDataMixin, HistoricalDataMixin, OptionsMixin, PortfolioMixin, TradingCalendarMixin):
     """Personal trading client with an isolated login session."""
 
     def __init__(self, symbols=None, expiries=None, *, api_key=None, api_secret=None, session_token=None,
-                 timeout=15, max_retries=2, auto_refresh=True, instrument_dir=None):
+                 timeout=15, max_retries=2, auto_refresh=True, instrument_dir=None, capital_db=None):
+        IndicatorEngine.__init__(self)
         values = (api_key, api_secret, session_token)
         self._session = Session(config.resolve() if all(v is None for v in values) else values,
                                 RequestPolicy(timeout, max_retries))
@@ -37,6 +47,10 @@ class BreezeX(OrderUpdatesMixin, ExitMixin, TradeMixin, OrderTrackingMixin, Orde
         self._order_updates = OrderUpdates()
         self._stream.ticks.paper.notify = self._order_updates.paper
         self._mode_lock = RLock()
+        self._capital = CapitalLedger(capital_db)
+        self._kill = KillState(self._capital.path)
+        self._daily_limits = DailyLimits(self._capital.path)
+        self._trade_limits = TradeLimits(self._capital.path)
         self._order_safety = OrderSafety()
         self._mode_generation = 0
         self._trading_mode = "PAPER"
@@ -80,5 +94,7 @@ class BreezeX(OrderUpdatesMixin, ExitMixin, TradeMixin, OrderTrackingMixin, Orde
             self._order_updates.stop()
             self._stream.close()
             with self._mode_lock:
+                self._cancel_timer()
+                self._mode_generation += 1
                 self._session = candidate
                 self._trading_mode = "PAPER"

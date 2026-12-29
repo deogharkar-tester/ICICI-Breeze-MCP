@@ -1,7 +1,0 @@
-Metadata-Version: 2.4
-Name: Breeze-Tradehull
-Version: 0.1.0
-Summary: Read-only Tradehull-style ICICI Direct Breeze client
-Requires-Python: >=3.11
-Requires-Dist: pandas>=2.2
-Requires-Dist: tzdata

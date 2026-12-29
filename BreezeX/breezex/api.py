@@ -24,7 +24,7 @@ Interval = Literal["1second", "1minute", "5minute", "30minute", "1day"]
 # Standalone read endpoints used by the MCP adapter.
 routes = {"quotes", "historicalcharts", "optionchain", "dematholdings",
           "portfolioholdings", "portfoliopositions", "order", "funds", "margin"}
-_client_routes = routes | {"trades"}
+_client_routes = routes | {"trades", "margincalculator"}
 lock = Lock()
 session = None
 _active = ContextVar("breezex_session", default=None)
@@ -40,7 +40,8 @@ def fetch(path, data, headers, *, timeout=15):
         body = None
     conn = HTTPSConnection(host, timeout=timeout)
     try:
-        conn.request("GET", url, body, {"Content-Type": "application/json", **headers})
+        method = "POST" if path == "margincalculator" else "GET"
+        conn.request(method, url, body, {"Content-Type": "application/json", **headers})
         response = conn.getresponse()
         try:
             result = json.loads(response.read())

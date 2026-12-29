@@ -51,6 +51,8 @@ class TickRouter:
         self.tokens = {}
         self.latest = {}
         self.candles = {}
+        self.watches = {}
+        self.indicator_worker = None
         self.callback = None
         self.pending = deque(maxlen=1024)
         self.worker = None
@@ -83,8 +85,16 @@ class TickRouter:
                 self.routes.setdefault(token, {})[name] = None
                 self.tokens[name] = token
 
+    def clear_watches(self):
+        with self.condition:
+            self.watches.clear()
+            self.condition.notify_all()
+
     def remove(self, token):
         with self.condition:
+            for handle, watch in list(self.watches.items()):
+                if self.tokens.get(watch.symbol) == token:
+                    del self.watches[handle]
             for name in self.routes.pop(token, {}):
                 self.tokens.pop(name, None)
             self.started.pop(token, None)

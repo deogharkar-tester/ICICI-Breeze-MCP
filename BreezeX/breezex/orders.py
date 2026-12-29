@@ -74,6 +74,7 @@ class OrderMixin:
             raise ValidationError("Selecting LIVE requires confirm_live=True.")
         with self._mode_lock:
             if self._trading_mode != selected:
+                self._cancel_timer()
                 self._mode_generation += 1
             self._trading_mode = selected
             return selected
@@ -196,10 +197,13 @@ class OrderMixin:
             previous = self._order_safety.check(order, idempotency_key)
             if previous is not None:
                 return previous
+            self._entry_guard(mode)
             if mode == "PAPER":
                 router = self._stream.ticks
                 with router.condition:
                     reference = self._reference_price(order, paper_price)
+                    self._guard_daily(mode)
+                    self._guard_trades(order)
                     key = router.paper.place(order, reference)
                     self._order_safety.record(order, key, idempotency_key)
                     return key
@@ -217,6 +221,8 @@ class OrderMixin:
                 api.session_key(state)
             except OSError:
                 raise NetworkError("Login failed before placement.") from None
+            daily_snapshot = self._daily_preflight(state)
+            trade_snapshot = self._trade_preflight(state)
             requests.budget.acquire()
             with self._mode_lock:
                 order = validated()
@@ -224,6 +230,9 @@ class OrderMixin:
                 previous = self._order_safety.check(order, idempotency_key)
                 if previous is not None:
                     return previous
+                self._guard_daily(mode, daily_snapshot)
+                self._guard_trades(order, trade_snapshot)
+                self._entry_guard(mode)
                 try:
                     key = placement.submit(state, order)
                 except (OrderOutcomeUnknown, KeyboardInterrupt, SystemExit):
@@ -342,6 +351,9 @@ class OrderMixin:
                 if record["triggered"] and new.trigger_price != old.trigger_price:
                     raise ValidationError("Cannot change an activated stop trigger.")
                 reference = self._reference_price(new, paper_price)
+                if not record.get("is_exit"):
+                    self._entry_guard(mode)
+                    self._guard_daily(mode)
                 return router.paper.modify(order_id, new, reference)
 
         with state.lock:
@@ -351,6 +363,8 @@ class OrderMixin:
             with self._mode_lock:
                 if amended(old) is None:
                     return None
+            is_exit = state.exit_requests.get(old.tradingsymbol) == order_id
+            daily_snapshot = None if is_exit else self._daily_preflight(state)
             rows = api.call(state, api.query, "order", exchange_code=old.exchange, order_id=order_id)["data"]
             checked = monotonic()
             placement.verify_open(rows, order_id, old)
@@ -363,6 +377,9 @@ class OrderMixin:
                     raise ValidationError("Cannot increase an exit quantity. Recheck the position.")
                 if monotonic() - checked > 5:
                     raise ValidationError("Order detail check expired while waiting for request capacity.")
+                if not is_exit:
+                    self._entry_guard(mode)
+                    self._guard_daily(mode, daily_snapshot)
                 try:
                     key = placement.submit(state, new, order_id=order_id)
                     if key != order_id:

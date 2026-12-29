@@ -8,6 +8,7 @@ from .exceptions import (AuthenticationError, BreezeXError, ConfigurationError,
 from .trading_calendar import _now
 from .symbol_mapper import normalize
 from .ticks import TickRouter
+from .live_indicators import LiveIndicatorMixin
 
 MARKET_URL = "https://livestream.icicidirect.com"
 
@@ -69,6 +70,8 @@ class MarketStream:
         def disconnected(*args):
             lost.set()
             self._detach(socket)
+            if not self.policy and self.socket is socket:
+                self.ticks.clear_watches()
             # disconnect() may join this reader while holding the lifecycle lock.
             if self.policy and self.socket is socket and not self.restoring:
                 Thread(target=self.status, daemon=True).start()
@@ -79,6 +82,8 @@ class MarketStream:
         with self.lock:
             if self.socket is not None and (self.lost.is_set() or not self.socket.connected):
                 self._detach(self.socket)
+                if not self.policy:
+                    self.ticks.clear_watches()
                 self.state = "dropped"
                 self.since = None
                 if self.policy and not self.restoring:
@@ -109,6 +114,7 @@ class MarketStream:
                 except Exception as error:
                     self._dispose(quiet=True)
                     if not isinstance(error, NetworkError) or attempt + 1 == retries:
+                        self.ticks.clear_watches()
                         self.state = "failed"
                         return
                     self.state = "reconnecting"
@@ -134,6 +140,7 @@ class MarketStream:
 
     def close(self):
         with self.lock:
+            self.ticks.clear_watches()
             self.cancel.set()
             self.policy = None
             self.state = "disconnected"
@@ -227,7 +234,7 @@ class MarketStream:
             raise NetworkError("Breeze market WebSocket handshake failed.") from None
 
 
-class StreamMixin:
+class StreamMixin(LiveIndicatorMixin):
     def get_live_candles(self, tradingsymbol, timeframe=1, *, completed_only=False):
         """Current session OHLC from observed quotes. Return a private DataFrame."""
         minutes = live_candles.timeframe(timeframe)

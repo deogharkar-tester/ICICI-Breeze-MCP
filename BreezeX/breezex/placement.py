@@ -10,6 +10,7 @@ from time import monotonic, sleep
 from uuid import uuid4
 
 from .contracts import master_date
+from .cost_basis import journal_fill
 from .exceptions import (AuthenticationError, OrderOutcomeUnknown,
                          RateLimitError, ValidationError, rejection)
 
@@ -170,6 +171,12 @@ class PaperBook:
         self.notify = None
         self.orders = {}
         self.pending = {}
+        self.realized = {}
+        self.journal = []
+        self.fill_day = None
+        self.day_start = {}
+        self.carried = False
+        self.open_costs = {}  # (symbol, exchange) -> (signed units, average fill price)
 
     def place(self, order, price):
         key = "PAPER-" + uuid4().hex
@@ -213,8 +220,7 @@ class PaperBook:
             if not keys:
                 del self.pending[order.tradingsymbol]
 
-    @staticmethod
-    def _match(record, price, when):
+    def _match(self, record, price, when):
         order = record["order"]
         buy = order.transaction_type == "BUY"
         trigger = order.trigger_price
@@ -223,6 +229,15 @@ class PaperBook:
             if not record["triggered"]:
                 return
         if (buy and price <= order.price) or (not buy and price >= order.price):
+            # Apply fills in execution order, including delayed and modified orders.
+            key = order.tradingsymbol, order.exchange
+            delta = order.quantity if buy else -order.quantity
+            if self.fill_day != when.date():
+                self.fill_day = when.date()
+                self.day_start = self.realized.copy()
+                self.carried = bool(self.open_costs)
+            self.journal.append(journal_fill(self.open_costs, self.realized, key, delta, price,
+                                             when, record["order_id"], record["order_id"]))
             record.update(status="FILLED", fill_price=price, filled_at=when)
 
     @staticmethod
