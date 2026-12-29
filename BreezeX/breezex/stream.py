@@ -40,6 +40,7 @@ class MarketStream:
         self.policy = None
         self.cancel = Event()
         self.lost = Event()
+        self.generation = 0
         self.restoring = False
         self.socket = None
         self.since = None
@@ -225,6 +226,7 @@ class MarketStream:
             if self.lost.is_set() or not self.socket.connected:
                 raise NetworkError("Breeze WebSocket connection was not established.")
             self.since = _now()
+            self.generation += 1
             self.state = "connected"
         except BaseException as error:
             self._dispose(quiet=True)

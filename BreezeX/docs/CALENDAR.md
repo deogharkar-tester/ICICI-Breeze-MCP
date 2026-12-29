@@ -1,7 +1,7 @@
 # NSE trading calendar
 
 Run `python checks/check_calendar.py` for an offline example. These static methods are
-available on BreezeX and client instances. No credentials or cache refresh are
+available on BreezeX and StrategyEngine classes and instances. No credentials or cache refresh are
 required when calling them on the class.
 
 ```python

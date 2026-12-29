@@ -175,7 +175,8 @@ class OrderMixin:
 
     def place_order(self, tradingsymbol, *, exchange, transaction_type, quantity,
                     order_type, price, product_type=None, trigger_price=None,
-                    validity="DAY", confirm_live=False, paper_price=None, idempotency_key=None):
+                    validity="DAY", confirm_live=False, paper_price=None, idempotency_key=None,
+                    _automation_check=None):
         """Return a paper or broker order ID. Acknowledgement does not imply a fill."""
         with self._mode_lock:
             mode, state = self._trading_mode, self._session
@@ -233,6 +234,8 @@ class OrderMixin:
                 self._guard_daily(mode, daily_snapshot)
                 self._guard_trades(order, trade_snapshot)
                 self._entry_guard(mode)
+                if _automation_check is not None:
+                    _automation_check(order)
                 try:
                     key = placement.submit(state, order)
                 except (OrderOutcomeUnknown, KeyboardInterrupt, SystemExit):

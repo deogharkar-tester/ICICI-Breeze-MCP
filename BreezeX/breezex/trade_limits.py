@@ -142,7 +142,7 @@ class TradeLimitMixin:
         usage = _live_usage(self, state, now, limits[1] is not None)
         return limits, now.date(), started, usage
 
-    def _guard_trades(self, order, snapshot=None):
+    def _guard_trades(self, order, snapshot=None, *, paper_book=None):
         mode = order.trading_mode
         limits = self._trade_limits.settings(mode)
         if limits == (None, None):
@@ -151,7 +151,8 @@ class TradeLimitMixin:
         if day != order.checked_at.date():
             raise ValidationError("Trading date changed during trade limit check.")
         if mode == "PAPER":
-            trades, symbols = _paper_usage(self._stream.ticks.paper, day)
+            book = self._stream.ticks.paper if paper_book is None else paper_book
+            trades, symbols = _paper_usage(book, day)
         else:
             if (snapshot is None or snapshot[:2] != (limits, day) or monotonic() - snapshot[2] > 5):
                 raise ValidationError("Trade limit snapshot unavailable or expired. Retry the check.")

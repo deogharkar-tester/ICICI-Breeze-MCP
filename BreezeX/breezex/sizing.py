@@ -26,6 +26,36 @@ def _risk_lots(budget, risk, distance, units):
     return (budget * risk / 100) // (distance * units)
 
 
+def _listed_lot(client, tradingsymbol, entry_price, stop_loss=None, require_lot=False, *, exchange=None):
+    name = normalize(tradingsymbol)
+    if not client.get_instrument_status()["fresh"]:
+        raise InvalidInstrumentMasterError("Refresh the instrument master before sizing a listed symbol.")
+    frame = _frame(client._instrument_dir)
+    rows = frame[(frame.trading_symbol == name) & ((frame.exchange == "NFO") |
+                                                  ((frame.exchange == "NSE") & (frame.series == "EQ")))]
+    if len(rows) != 1:
+        raise ValidationError("Supply a unique NSE EQ or dated NFO trading symbol.")
+    row = rows.iloc[0]
+    if exchange is not None and row.exchange != exchange:
+        raise ValidationError("Instrument does not match the strategy exchange.")
+    if row.exchange == "NFO":
+        expiry = row.expiry.date()
+        now = calendar._now()
+        index = expiry if row.instrument_name.endswith("IDX") else None
+        if expiry < now.date() or (expiry == now.date() and
+                now.time() >= calendar.session_close(expiry, "NFO", index)):
+            raise ValidationError("Contract has expired.")
+    elif require_lot:
+        raise ValidationError("Use calculate_quantity for NSE equities.")
+    tick = Decimal(str(row.tick_size))
+    if not tick.is_finite() or tick <= 0:
+        raise InvalidInstrumentMasterError("Invalid tick size.")
+    _price(entry_price, tick, "entry_price")
+    if stop_loss is not None:
+        _price(stop_loss, tick, "stop_loss")
+    return int(row.lot_size)
+
+
 def _size(client, capital, risk_percent, entry_price, stop_loss, lot_size,
           tradingsymbol, transaction_type, cost_per_unit, *, require_lot):
     budget = _number(capital, "capital")
@@ -45,30 +75,7 @@ def _size(client, capital, risk_percent, entry_price, stop_loss, lot_size,
     if tradingsymbol is not None:
         if lot_size is not None:
             raise ValidationError("Supply either tradingsymbol or lot_size.")
-        name = normalize(tradingsymbol)
-        if not client.get_instrument_status()["fresh"]:
-            raise InvalidInstrumentMasterError("Refresh the instrument master before sizing a listed symbol.")
-        frame = _frame(client._instrument_dir)
-        rows = frame[(frame.trading_symbol == name) & ((frame.exchange == "NFO") |
-                                                      ((frame.exchange == "NSE") & (frame.series == "EQ")))]
-        if len(rows) != 1:
-            raise ValidationError("Supply a unique NSE EQ or dated NFO trading symbol.")
-        row = rows.iloc[0]
-        if row.exchange == "NFO":
-            expiry = row.expiry.date()
-            now = calendar._now()
-            index = expiry if row.instrument_name.endswith("IDX") else None
-            if expiry < now.date() or (expiry == now.date() and
-                    now.time() >= calendar.session_close(expiry, "NFO", index)):
-                raise ValidationError("Contract has expired.")
-        elif require_lot:
-            raise ValidationError("Use calculate_quantity for NSE equities.")
-        tick = Decimal(str(row.tick_size))
-        if not tick.is_finite() or tick <= 0:
-            raise InvalidInstrumentMasterError("Invalid tick size.")
-        _price(entry_price, tick, "entry_price")
-        _price(stop_loss, tick, "stop_loss")
-        lot_size = int(row.lot_size)
+        lot_size = _listed_lot(client, tradingsymbol, entry_price, stop_loss, require_lot)
     elif lot_size is None and not require_lot:
         lot_size = 1
     if isinstance(lot_size, bool) or not isinstance(lot_size, Integral) or lot_size <= 0:

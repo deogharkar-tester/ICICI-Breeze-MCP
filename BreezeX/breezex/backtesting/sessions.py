@@ -7,20 +7,6 @@ from .. import trading_calendar as cal
 from ..exceptions import ValidationError
 
 
-def _clock(value):
-    if value is None:
-        return None
-    if (isinstance(value, str) and len(value) == 5 and value[2] == ":"
-            and value[:2].isdigit() and value[3:].isdigit()):
-        try:
-            value = time(int(value[:2]), int(value[3:]))
-        except ValueError:
-            pass
-    if not isinstance(value, time) or value.tzinfo is not None or value.second or value.microsecond:
-        raise ValidationError("Supply an IST time in HH:MM format.")
-    return value
-
-
 @dataclass(frozen=True)
 class TradingSession:
     entry_start: time | None = None
@@ -38,8 +24,8 @@ class SessionSettings:
                             squareoff_time=None,
                             max_holding_bars=None, max_holding_days=None, settle_at_end=False):
         """Replace session rules for subsequent replays. Times use IST."""
-        start, end, cutoff = map(_clock, (entry_start, entry_end, squareoff_time))
-        exit_start, exit_end = _clock(exit_start), _clock(exit_end)
+        start, end, cutoff = map(cal._ist_time, (entry_start, entry_end, squareoff_time))
+        exit_start, exit_end = cal._ist_time(exit_start), cal._ist_time(exit_end)
         if exit_start and exit_end and exit_start >= exit_end:
             raise ValidationError("exit_start must precede exit_end.")
         if start and end and start >= end:

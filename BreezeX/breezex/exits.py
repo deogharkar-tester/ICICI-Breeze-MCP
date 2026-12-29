@@ -40,11 +40,11 @@ def _check_pending(client, state, order):
 
 class ExitMixin:
     def exit_position(self, tradingsymbol, *, price, exchange=None, quantity=None,
-                      validity="DAY", confirm_live=False, paper_price=None):
+                      validity="DAY", confirm_live=False, paper_price=None, _automation_check=None):
         """Submit an opposing limit for all or part of one open position."""
         name = normalize(tradingsymbol)
         prices = {} if paper_price is None else {name: paper_price}
-        return self._exit({name: price}, exchange, quantity, validity, confirm_live, prices, name)[name]
+        return self._exit({name: price}, exchange, quantity, validity, confirm_live, prices, name, _automation_check)[name]
 
     def exit_all_positions(self, prices, *, exchange=None, validity="DAY", confirm_live=False,
                            paper_prices=None):
@@ -52,7 +52,7 @@ class ExitMixin:
         return self._exit(_prices(prices), exchange, None, validity, confirm_live,
                           {} if paper_prices is None else _prices(paper_prices), None)
 
-    def _exit(self, prices, exchange, quantity, validity, confirm_live, references, single):
+    def _exit(self, prices, exchange, quantity, validity, confirm_live, references, single, automation_check=None):
         segment = _exchange(exchange) if exchange is not None else None
         with self._mode_lock:
             state, mode, generation = self._session, self._trading_mode, self._mode_generation
@@ -133,6 +133,8 @@ class ExitMixin:
                         if fresh.stock_code != order.stock_code or monotonic() - checked > 5:
                             raise ValidationError("Position verification expired or instrument changed.")
                         self._order_safety.check(fresh)
+                        if automation_check is not None:
+                            automation_check(fresh)
                         try:
                             oid = placement.squareoff(state, fresh)
                         except (OrderOutcomeUnknown, KeyboardInterrupt, SystemExit):

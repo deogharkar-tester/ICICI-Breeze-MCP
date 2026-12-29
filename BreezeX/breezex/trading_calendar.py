@@ -29,6 +29,20 @@ _HOLIDAYS = {
 _SPECIAL = {date(2026, 2, 1), date(2026, 11, 8), date(2027, 10, 29)}
 
 
+def _ist_time(value):
+    if value is None:
+        return None
+    if (isinstance(value, str) and len(value) == 5 and value[2] == ":"
+            and value[:2].isdigit() and value[3:].isdigit()):
+        try:
+            value = time(int(value[:2]), int(value[3:]))
+        except ValueError:
+            pass
+    if not isinstance(value, time) or value.tzinfo is not None or value.second or value.microsecond:
+        raise ValidationError("Supply an IST time in HH:MM format.")
+    return value
+
+
 def _now():
     return datetime.now(IST)
 

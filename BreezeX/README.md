@@ -84,6 +84,1116 @@ print(client.get_ltp_data(names=["NIFTY", "ICICIBANK"]))
 For historical candles and option chains, see [Market data](#market-data).
 For a longer read-only demo, run `python3 examples/example.py`.
 
+## In development • Strategy automation
+
+Phase 10, Points 1–25 add configuration, registration, lifecycle controls,
+market-hour checks, scheduling, signal confirmation, watchlist scans, multi-timeframe rules, candle or tick signal callbacks and optional PAPER execution with protective exits, dynamic sizing, re-entry limits, single-leg F&O routing, multi-leg options, concurrent strategy polling and portfolio and strategy risk controls, explicit single-instrument LIVE bindings, optional SQLite crash recovery, broker reconciliation after reconnects, a strategy execution journal, alerts and a monitoring dashboard in the source checkout and editable install. The packaged 0.10.0 release predates this feature.
+`StrategyEngine` supports the existing indicator methods and requires no
+credentials for offline use. Registration alone does not start feeds or place orders.
+
+```python
+from breezex import StrategyEngine
+
+bot = StrategyEngine(mode="PAPER", timeframe=5, warmup_bars=30)
+bot.configure_strategy(max_age_seconds=15)
+draft = bot.build_strategy("NIFTY_EMA", "NIFTY", exchange="INDEX", timeframe=15)
+print(draft.config.timeframe)  # 15
+print(bot.get_strategy_config()["timeframe"])  # 5
+bot.reset_strategy_config()
+```
+
+| Setting | Default | Accepted values |
+| --- | --- | --- |
+| `mode` | PAPER | Registration starts in PAPER. LIVE requires a separate confirmed binding. |
+| `timeframe` | 5 | 1–375 minutes or DAY |
+| `trigger` | CANDLE_CLOSE | CANDLE_CLOSE or TICK |
+| `warmup_bars` | 0 | Nonnegative integer |
+| `max_age_seconds` | 60 | Finite nonnegative seconds |
+
+Signal cycles enforce warm-up and freshness checks for both triggers.
+`build_strategy()` returns a frozen `StrategyDefinition` with a frozen
+`StrategyConfig` snapshot. Optional exchange labels are NSE, INDEX and NFO.
+Symbols are normalized locally without checking the instrument master.
+The name is a label and does not select trading rules.
+
+`configure_strategy()` validates the entire change before applying it.
+`get_strategy_config()` returns a detached dictionary. Reset restores the
+constructor defaults and leaves existing drafts unchanged.
+
+Run `.venv/bin/python -B checks/check_strategy_config.py` for the offline check.
+
+### Strategy registration and lifecycle
+
+Each `StrategyEngine` keeps its own in-memory registry. Use `create_strategy()`
+to build and register in one step, or pass a draft to `register_strategy()`.
+Names are unique within an engine, ignoring case and surrounding whitespace.
+
+```python
+from breezex import StrategyEngine
+
+bot = StrategyEngine(timeframe=5)
+bot.create_strategy("NIFTY_EMA", "NIFTY", exchange="INDEX")
+draft = bot.build_strategy("BANK_RSI", "BANKNIFTY", exchange="INDEX", timeframe=15)
+bot.register_strategy(draft)
+
+print([s.name for s in bot.list_strategies()])
+bot.disable_strategy("NIFTY_EMA")
+bot.update_strategy("NIFTY_EMA", timeframe=10)
+print(bot.get_strategy_status("NIFTY_EMA"))  # DISABLED, revision 3
+bot.enable_strategy("NIFTY_EMA")
+print(bot.get_strategy("nifty_ema").config.timeframe)  # 10
+saved = bot.unregister_strategy("BANK_RSI")
+```
+
+- New entries start as `REGISTERED`, revision 1. Disabling keeps the
+  definition available for inspection and edits. Enabling restores
+  `REGISTERED`. Neither state implies that a strategy is running.
+- `update_strategy()` accepts symbol, exchange and configuration fields.
+  Each actual definition or status change increments the revision once.
+  Invalid and repeated changes leave the revision unchanged.
+- `get_strategy()` returns an immutable snapshot. `list_strategies()` returns
+  definitions in registration order. Changes to engine defaults affect
+  future drafts only.
+- `unregister_strategy()` returns the removed definition. Registering it
+  again starts a fresh revision history. Enable checkpoints to retain entries across restarts.
+
+Run `.venv/bin/python -B checks/check_strategy_registry.py` for the offline example.
+
+### Start, pause, resume and stop
+
+`start()` makes a strategy eligible for manual cycles. No scheduler,
+background worker, broker connection or order execution starts automatically.
+
+```python
+from breezex import StrategyEngine
+
+bot = StrategyEngine()
+bot.create_strategy("NIFTY_EMA", "NIFTY", exchange="INDEX")
+bot.create_strategy("BANK_RSI", "BANKNIFTY", exchange="INDEX")
+bot.start()
+bot.pause("BANK_RSI")
+print(bot.run_once(lambda draft: draft.symbol))  # {'NIFTY_EMA': 'NIFTY'}
+bot.resume("BANK_RSI")
+print(bot.get_strategy_status("BANK_RSI"))  # RUNNING, revision 4
+bot.stop()
+```
+
+| Method | Eligible states | Result |
+| --- | --- | --- |
+| `start()` | REGISTERED, STOPPED | RUNNING |
+| `pause()` | RUNNING | PAUSED |
+| `resume()` | PAUSED | RUNNING |
+| `stop()` | RUNNING, PAUSED | STOPPED |
+
+Pass a name to return one status dictionary. Repeating the target state
+leaves its revision unchanged. Other invalid transitions raise
+`ValidationError`. Omit the name to change all eligible entries and return
+only the changed statuses in registration order. Disabled strategies stay
+disabled. Stop running or paused entries before editing, enabling, disabling
+or unregistering them. Stopping preserves the definition and does not
+cancel broker orders or close positions.
+
+`run_once(callback)` calls your synchronous function with each running
+definition in registration order. It returns a dictionary of names and
+callback results. Newly started or restarted entries wait until the next
+cycle. Pause and stop skip pending work and allow already dispatched
+callbacks to finish. Concurrent or nested cycles on one engine are
+rejected. Callback exceptions end the cycle and propagate to the caller.
+The next cycle can run again. Use trusted callbacks, since they execute
+your Python code directly.
+
+Run `.venv/bin/python -B checks/check_strategy_lifecycle.py` for the offline demo.
+
+### Market hours and trading days
+
+Use `run_market_cycle()` to process only running strategies during their
+scheduled exchange sessions. Use `run_once()` for unrestricted manual tests.
+Neither method schedules recurring work. Closing time skips callbacks and
+leaves the strategy's lifecycle state unchanged.
+
+```python
+from breezex import StrategyEngine
+
+bot = StrategyEngine()
+bot.create_strategy("NIFTY_EMA", "NIFTY", exchange="INDEX")
+bot.start()
+print(bot.get_next_trading_day("2026-01-23"))  # 2026-01-27
+print(bot.get_market_status("NIFTY_EMA", at="2026-01-27T09:15"))
+print(bot.run_market_cycle(lambda s: s.symbol, at="2026-01-27T09:15"))
+# {'NIFTY_EMA': 'NIFTY'}
+```
+
+Omit `at` to check the clock before each dispatch. A supplied timestamp fixes
+the whole cycle for reproducible offline tests. Naive timestamps use IST.
+Opening time is inclusive and closing time is exclusive. Status includes
+`opens_at`, `closes_at`, `is_trading_day`, `is_market_open`, `eligible` and
+`market_state` (BEFORE_OPEN, OPEN, AFTER_CLOSE, NON_TRADING_DAY or EXPIRED).
+
+- An omitted exchange uses NSE cash hours. Use `cas=True` only for eligible
+  NSE cash securities. For NFO index derivatives pass `exchange="NFO"` and
+  the listed `index_expiry` date. Without that date the engine applies
+  ordinary NFO hours and cannot detect index contract expiry.
+- `StrategyEngine` also exposes `is_market_open()`, `is_trading_day()`,
+  `get_holidays()`, `get_previous_trading_day()`, `get_next_trading_day()`
+  and `get_trading_days_between()`.
+- The [bundled calendar](docs/CALENDAR.md) covers 2026–2027 and special
+  sessions. Unknown years or pending session hours raise
+  `CalendarUnavailableError`. The schedule does not track live halts,
+  changed exchange notices or feed freshness.
+
+Run `.venv/bin/python -B checks/check_strategy_market_hours.py` for the offline example.
+
+### Time-based strategy scheduling
+
+Attach a schedule before starting a strategy. Use a recurring interval
+or one or more fixed daily times in IST. A schedule is separate from the
+indicator timeframe and does not guarantee a candle has closed.
+
+```python
+from breezex import StrategyEngine
+
+bot = StrategyEngine()
+bot.create_strategy("Trend", "NIFTY", exchange="INDEX")
+bot.create_strategy("Review", "BANKNIFTY", exchange="INDEX")
+bot.schedule_strategy("Trend", interval_minutes=5, start_time="09:30", end_time="15:15")
+bot.schedule_strategy("Review", times=["09:35", "14:30"])
+bot.start()
+
+def process(strategy):
+    return strategy.symbol
+
+print(bot.run_pending(process, at="2026-01-27T09:35:10"))
+# {'Trend': 'NIFTY', 'Review': 'BANKNIFTY'}
+print(bot.run_pending(process, at="2026-01-27T09:35:40"))  # {}
+```
+
+Use a fresh engine for real-time polling after simulated timestamps.
+Omit `at` to check the current time before each callback. To poll
+continuously, call `bot.run_scheduler(process, poll_seconds=1)` in the
+foreground. It blocks until interrupted, a callback raises or you call
+`bot.stop_scheduler()` from a callback or another thread. Stopping the
+poller leaves strategy states unchanged. Stopping a strategy leaves the
+poller running. Manual cycles cannot overlap the polling loop.
+
+- Only RUNNING strategies with a schedule and an open exchange session
+  are eligible. Intervals use 1–1440 whole minutes from the specified start
+  or session opening each day. The end time is exclusive. Fixed times use
+  HH:MM or naive minute-precision time objects.
+- A due minute is claimed before dispatch. A late poll within that minute
+  can still run. Missed minutes and failed callbacks are never retried.
+  Callbacks run sequentially, so slow callbacks can cause missed slots.
+- Inspect `bot.get_strategy_schedule("Trend")` for the most recent claimed
+  minute. Stop a running or paused strategy before editing its schedule or
+  calling `bot.clear_strategy_schedule("Trend")`. The last claimed minute
+  survives schedule edits and lifecycle changes within a registration.
+  Unregistering discards it. Checkpoints retain it across restarts.
+- `run_once()` and `run_market_cycle()` bypass schedule checks. Scheduling
+  invokes your callback only. It does not connect feeds or submit orders.
+
+Run `.venv/bin/python -B checks/check_strategy_schedule.py` for the offline demo.
+
+### Real-time indicator signals
+
+Set rules before starting the strategy. The engine accepts the same
+indicator mappings and conditions used by the indicator and backtesting APIs.
+
+```python
+from breezex import StrategyEngine
+
+bot = StrategyEngine(timeframe=1, warmup_bars=21, max_age_seconds=60)
+bot.create_strategy("Trend", "NIFTY", exchange="INDEX")
+bot.set_signal_rules(
+    "Trend", indicators={"ema": [9, 21], "rsi": [14]},
+    entry=[("EMA_9", "crossover", "EMA_21"), ("RSI_14", ">", 60)],
+    exit=("EMA_9", "crossunder", "EMA_21"),
+)
+bot.start()
+```
+
+With an existing connected BreezeX client subscribed to NIFTY quotes,
+read the current snapshot on demand or inside a scheduled callback.
+
+```python
+event = bot.get_live_signal("Trend", client)
+print(event["signal"], event["reason"], event["values"])
+```
+
+- `get_signal_rules(name)` returns a copy. Stop the strategy before
+  replacing rules. Lists use AND. Nested AND and OR groups are supported.
+- Live reads require a running strategy and an open scheduled session.
+  They check quote receipt age, exchange age and completed candle age.
+  The current session must supply enough complete candles for warm-up.
+  The first configured number of bars cannot signal. Partial candles and
+  intraday gaps restart indicator history.
+- A reason of EVALUATED means the rules produced BUY, SELL, HOLD or
+  CONFLICT. Other reasons such as NO_DATA, WARMUP, INCOMPLETE, STALE_FEED,
+  STALE_CANDLE and INACTIVE return HOLD. A repeated read may return the same
+  signal. No order is placed. This method does not subscribe automatically.
+- For an offline preview, use `bot.evaluate_signal("Trend", candles, at=...)`
+  with a DataFrame containing timestamp, candle_end, is_closed, close and
+  the inputs needed by your indicators. Supply the intended IST evaluation
+  time. Preview checks candle freshness but bypasses lifecycle, exchange
+  hours and live quote checks.
+
+Run `.venv/bin/python -B checks/check_strategy_live_signals.py` to exercise
+the quote-to-signal path with a simulated WebSocket and no broker account.
+
+### Candle-close and tick-based callbacks
+
+Use a connected BreezeX client with an existing NIFTY quote subscription.
+The engine reads the subscription without replacing the client's tick callback.
+The following example evaluates the same rules on completed and forming candles.
+
+```python
+from breezex import StrategyEngine
+
+bot = StrategyEngine(timeframe=1)
+for trigger in ("CANDLE_CLOSE", "TICK"):
+    bot.create_strategy(trigger, "NIFTY", exchange="INDEX", trigger=trigger)
+    bot.set_signal_rules(trigger, indicators={"sma": [2]},
+                         entry=("close", ">", "SMA_2"),
+                         exit=("close", "<", "SMA_2"))
+bot.start()
+
+def show(event):
+    print(event["name"], event["signal"], event["values"])
+    return event["signal"]
+
+# With your subscribed client, run one cycle or the foreground loop.
+# results = bot.run_signal_cycle(client, show)
+# bot.run_signal_loop(client, show, poll_seconds=0.5)
+```
+
+- `run_signal_cycle()` returns callback results by strategy name.
+  `run_signal_loop()` repeats until interrupted, a callback fails or
+  `bot.stop_scheduler()` is called from a callback or another thread.
+  Stopping the loop preserves the subscription and strategy states.
+- CANDLE_CLOSE dispatches each newly observed completed candle at most once.
+  The final candle closing exactly at the market close is outside the
+  eligible session. TICK evaluates the forming candle with the sampled
+  LTP as its close. Its values can change before the candle closes.
+  Indicator periods still count candles. Tick events include `ltp` and
+  `last_trade_time`. Both triggers include `trigger` and `is_closed`.
+- Polling samples the latest snapshot. Updates between polls can be missed.
+  Older ticks and repeated price values at the same exchange timestamp
+  are skipped. A changed tick during the candle read waits for another poll.
+  Events are claimed before calling user code. Enable checkpoints to retain claims across restarts.
+- Only running strategies with rules and an open market are evaluated.
+  A configured time schedule further limits dispatch to one evaluated
+  event per due minute. Without a schedule each new observation qualifies.
+  BUY, SELL, HOLD and CONFLICT events can reach the callback. Warm-up and
+  stale data do not. By default, repeated signal directions on different events are
+  possible. Order execution requires an explicit binding.
+
+Run `.venv/bin/python -B checks/check_strategy_triggers.py` to compare the
+two triggers offline using simulated WebSocket quotes.
+
+### Multi-timeframe strategy execution
+
+Use one subscription and evaluate a one-minute strategy against completed
+five-minute and fifteen-minute indicators.
+
+```python
+from breezex import StrategyEngine
+
+engine = StrategyEngine(timeframe=1)
+engine.create_strategy("trend", "NIFTY", exchange="INDEX")
+engine.set_signal_rules(
+    "trend",
+    timeframes={5: {"sma": [2]}, 15: {"ema": [2]}},
+    entry=[("close", ">", "TF5_SMA_2"), ("close", ">", "TF15_EMA_2")],
+    exit=("close", "<", "TF5_SMA_2"),
+)
+engine.start()
+# With an existing subscribed BreezeX client
+engine.run_signal_cycle(client, print)
+```
+
+Each higher interval must be a distinct intraday multiple of the base
+interval, up to 375 minutes. Supply OHLC data for offline previews with
+`evaluate_signal()`. Higher bars start at the session open and require
+complete base candles. The live cache covers the current session only.
+This example needs 30 minutes of aligned history before both averages
+are ready. Gaps or partial bars interrupt warm-up.
+
+The base trigger controls callback timing. With `trigger="TICK"` the
+base price can change within a candle. Higher indicators use only bars
+closed by the tick time. For candle-close strategies the cutoff is the
+base candle end. Inspect `event["timeframe_ends"]` for the higher candle
+end times in IST and `event["values"]` for the prefixed indicators.
+
+Run `.venv/bin/python -B checks/check_strategy_timeframes.py` offline.
+
+### Multi-instrument scanning and watchlists
+
+Apply one strategy to several symbols with the same exchange, session
+and expiry settings. Use separate strategies for different market hours.
+
+```python
+from breezex import StrategyEngine
+
+engine = StrategyEngine(timeframe=1)
+engine.create_watchlist("Banks", ["ICICIBANK", "HDFCBANK"])
+engine.add_to_watchlist("Banks", "SBIN")
+engine.create_strategy("trend", "ICICIBANK", exchange="NSE")
+engine.set_signal_rules("trend", indicators={"sma": [20]},
+                        entry=("close", ">", "SMA_20"),
+                        exit=("close", "<", "SMA_20"))
+engine.start()
+
+# Use a connected BreezeX client with quote subscriptions for these symbols.
+results = engine.scan_watchlist("Banks", "trend", client)
+for symbol, event in results.items():
+    print(symbol, event["signal"], event["reason"])
+```
+
+- Watchlists live in memory. Names ignore case and symbols retain their
+  first position after normalization. Use `get_watchlist(name)`,
+  `list_watchlists()`, `remove_from_watchlist(name, symbols)` and
+  `delete_watchlist(name)` to inspect and edit them.
+- Live scans require a running strategy during market hours. They sample
+  each symbol sequentially with the configured tick or candle trigger.
+  Scans are read-only snapshots independent of schedules. They may repeat
+  signals and never consume callbacks, change subscriptions or route orders.
+- For offline closed-candle previews use
+  `engine.scan_watchlist("Banks", "trend", candles=frames, at=when)`
+  with a symbol-to-DataFrame mapping and an IST decision time. No start
+  or connection is needed. Check each result's reason for missing, invalid,
+  stale or warming-up data before interpreting HOLD.
+
+Run `.venv/bin/python -B checks/check_strategy_watchlists.py` for a synthetic example.
+
+### Signal confirmation and duplicate prevention
+
+Enable confirmation before starting a strategy. The following example
+requires two consecutive observations in the same direction.
+
+```python
+from breezex import StrategyEngine
+
+engine = StrategyEngine(timeframe=5)
+engine.create_strategy("trend", "NIFTY", exchange="INDEX")
+engine.set_signal_rules("trend", indicators={"ema": [9, 21]},
+                        entry=("EMA_9", ">", "EMA_21"),
+                        exit=("EMA_9", "<", "EMA_21"))
+engine.set_signal_confirmation("trend", observations=2, suppress_duplicates=True)
+engine.start()
+# Use an existing subscribed BreezeX client and poll throughout the session.
+engine.run_signal_cycle(client, print)
+print(engine.get_signal_confirmation("trend"))
+```
+
+- The filter applies to `run_signal_cycle()` and `run_signal_loop()`.
+  Previews and watchlist scans show raw signals and leave progress unchanged.
+  Use a condition that can stay true across observations. A crossover alone
+  usually lasts one bar, so use `observations=1` for that event.
+- Each distinct eligible closed candle or sampled tick counts once.
+  Scheduled strategies count only due observations. A missing candle in
+  unscheduled candle mode breaks the streak. Repeated polls do not count.
+  A changed price at the same exchange timestamp can count as another tick.
+- HOLD and CONFLICT reset the streak without calling the handler. After
+  a confirmed BUY, another BUY is suppressed until a confirmed SELL or a
+  new IST session. The same rule applies in reverse. Set
+  `suppress_duplicates=False` to emit each matching observation from the
+  threshold onward. Confirmed events include `confirmed` and `confirmation_count`.
+- Pausing or stopping clears the streak and retains the last emitted direction.
+  Changes to strategy definitions, rules or confirmation settings reset
+  confirmation history. Claims happen before callbacks, even if a handler
+  raises. Confirmation state is included in optional checkpoints.
+- Stop the strategy before changing settings. Call
+  `engine.clear_signal_confirmation("trend")` to restore default callbacks.
+
+Run `.venv/bin/python -B checks/check_strategy_confirmation.py` to replay
+eight synthetic candles and see the two confirmed signals.
+
+### Automatic paper entries and exits
+
+Use a BreezeX client in PAPER mode with a current instrument master and a
+quote subscription for the exact trading symbol. The example uses two
+consecutive completed candles for confirmation and buys two units.
+
+```python
+from breezex import StrategyEngine
+
+engine = StrategyEngine(timeframe=1)
+engine.create_strategy("trend", "RELIANCE", exchange="NSE")
+engine.set_signal_rules("trend", indicators={"ema": [9, 21]},
+                        entry=("EMA_9", ">", "EMA_21"),
+                        exit=("EMA_9", "<", "EMA_21"))
+engine.set_signal_confirmation("trend", observations=2)
+engine.set_auto_execution("trend", client, quantity=2)
+engine.start()
+
+def report(event):
+    print(event["signal"], event["execution"])
+    return event["execution"]
+
+results = engine.run_signal_cycle(client, report)
+# For continuous polling use engine.run_signal_loop(client, report, poll_seconds=1)
+```
+
+- Execution is off by default. Bind an inactive strategy after configuring
+  rules. All running bound strategies in one cycle must use the same
+  client. Direct execution rejects index instruments. Use listed NSE
+  equities or dated NFO contracts with valid quantities in units.
+- BUY enters only from flat. SELL closes only the unchanged long position
+  opened by that strategy. Pending orders and external position changes
+  prevent execution. HOLD and CONFLICT skip orders. No shorts or scaling.
+- The simulator uses an IOC limit and matching paper reference at the
+  latest cached LTP, at most five seconds old or the configured age limit
+  if shorter. Closed candles require a quote at or after candle close.
+  Tick decisions require the same tick at execution. This simulation
+  assumes liquidity at LTP and does not model spread or slippage.
+- Orders pass through BreezeX paper validation and risk controls before
+  the callback runs. Inspect `event["execution"]` for action, status,
+  order ID and fill price or a skip/block reason. A callback exception
+  cannot undo a fill. A blocked attempt can retry on a new eligible
+  observation. Previews and watchlist scans never place orders.
+- Inspect `engine.get_auto_execution("trend")` for the binding and tracked
+  entry ID. Stopping retains the binding. Call `engine.stop("trend")` then
+  `engine.clear_auto_execution("trend")` to disarm before changing the
+  definition or unregistering. Neither operation closes positions.
+  Clearing discards ownership, so manage any remaining position manually.
+  Configure optional local exits before entry as shown below.
+
+Run `.venv/bin/python -B checks/check_strategy_execution.py` for a fully
+offline simulation with synthetic quotes and a temporary instrument master.
+
+### Automatic stop-loss, target and trailing stop-loss
+
+After binding PAPER execution with `set_auto_execution()` and before
+calling `start()`, configure one or more price distances in rupees per unit.
+
+```python
+engine.set_auto_protection("trend", stoploss=5, target=15, trail_amount=4, step=2)
+engine.start()
+engine.run_signal_cycle(client, print)
+print(engine.get_auto_protection("trend"))
+```
+
+- Levels use the actual simulated entry fill. At ₹101 the fixed stop is
+  ₹96, target ₹116 and initial trailing stop ₹97. The higher stop applies.
+  With a ₹2 step, a peak of ₹110 raises the trailing stop to ₹105. A decline
+  never lowers it. Omit `step` to follow every observed increase.
+- Each signal poll checks a fresh cached quote before the schedule,
+  candle-close and confirmation filters. A threshold touch or crossing
+  attempts one full exit at the observed LTP. A gap can fill beyond the
+  threshold. No separate standing stop and target orders are created.
+- A protective callback has `trigger="PROTECTION"` and a reason of
+  `STOPLOSS`, `TARGET` or `TRAILING_STOPLOSS`. Inspect `event["protection"]`
+  for levels and `event["execution"]` for the actual outcome. A blocked
+  trigger remains active and retries on subsequent fresh polls, even
+  after a price recovery. Resolve pending orders or changed positions
+  before relying on another exit attempt.
+- A completed exit clears the active levels and keeps the settings for
+  the next entry. Use `clear_auto_protection("trend")` while inactive
+  and flat to remove them.
+
+**These are local PAPER checks.** Keep `run_signal_loop()` running or call
+`run_signal_cycle()` repeatedly. Prices between polls can be missed.
+Pausing, stopping, closing the process or losing fresh quotes interrupts
+protection. No broker-side orders protect a position during an interruption.
+
+Run `.venv/bin/python -B checks/check_strategy_protection.py` to replay a
+trailing exit offline.
+
+### Dynamic position sizing and capital allocation
+
+Reserve PAPER capital under the registered strategy name. For a strategy
+with signal rules and no existing execution binding, choose percentages
+instead of a fixed quantity. This example uses a ₹100,000 local budget.
+
+```python
+client.allocate_capital("trend", 50000, total_capital=100000, mode="PAPER")
+client.allocate_capital("other", 30000, mode="PAPER")
+print(client.get_available_capital(mode="PAPER"))  # 20000
+
+engine.set_auto_execution("trend", client, allocation_percent=50, risk_percent=1)
+engine.set_auto_protection("trend", stoploss=5)
+print(engine.preview_auto_quantity("trend", entry_price=101))
+engine.start("trend")
+engine.run_signal_cycle(client, print)
+```
+
+The strategy can use 50% of ₹50,000, or ₹25,000. At 1% planned risk
+and ₹5 stop distance, the risk budget of ₹250 permits 50 units. At
+₹101 per unit the planned purchase costs ₹5,050. Previewing is read-only.
+Each new entry recalculates using the current reservation and fresh LTP.
+Inspect `event["execution"]["sizing"]` for the entry plan when available.
+
+- Use `allocation_percent` alone for a purchase-value cap. With only
+  `risk_percent`, the allocation defaults to 100% of the reservation.
+  Risk sizing requires a fixed or trailing stop. The tighter initial
+  distance applies. Actual losses can exceed planned risk after a gap.
+- Optional `cost_per_unit` adds an INR allowance to both purchase cost and
+  risk per unit. It does not change simulated fills. Optional `max_quantity`
+  caps units. All caps round down to complete listed lots, using full
+  price times units even for derivatives. No leverage or margin estimate
+  is assumed. If one lot cannot fit, the order is skipped.
+- Use distinct reservation names across engines sharing a ledger. The
+  ledger limits named allocations and does not track broker cash, P&L or
+  spending by other clients. Missing reservations block new entries.
+  Changing a reservation affects future entries only. Normal and protective
+  exits retain the original filled quantity. Stopping, disarming or exiting
+  leaves the reservation intact. Release it explicitly when finished with
+  `client.allocate_capital("trend", 0, mode="PAPER")`.
+
+Run `.venv/bin/python -B checks/check_strategy_sizing.py` to see a synthetic
+50-unit entry and exit followed by a 25-unit entry after resizing.
+
+### Re-entry, cooldowns and daily trade limits
+
+Configure each registered strategy before starting it. With PAPER execution
+bound, the following settings allow two filled entries per IST day,
+including the first entry, and a two-minute wait after each exit.
+
+```python
+engine.set_reentry_rules(
+    "trend", allow_reentry=True, cooldown_seconds=120, max_trades=2
+)
+engine.start("trend")
+engine.run_signal_cycle(client, print)
+print(engine.get_reentry_status("trend"))
+```
+
+- Only filled automatic entries count. Rejected orders, repeated observations,
+  skipped signals and exits do not consume the strategy limit. The client's
+  separate `set_trade_limits()` guard still applies.
+- Set `allow_reentry=False` to prevent another entry that day, including
+  after closing a position carried overnight. The daily count resets at
+  midnight IST. Cooldowns use elapsed time from the actual exit fill and
+  can cross midnight. Use whole seconds from 0 through 86400.
+- Signal exits and protective exits remain available at the limit. A
+  manual or portfolio square-off is detected on the next eligible signal
+  poll while execution is bound. The engine skips that observation.
+- A blocked BUY returns `execution["status"] == "SKIPPED"` with a reason
+  of `COOLDOWN`, `MAX_TRADES` or `REENTRY_DISABLED`. No order is queued.
+  A new eligible signal is needed after the wait. Check `trades_today`,
+  `last_exit_at`, `cooldown_until` and `blocked_reason` in the status snapshot.
+  These describe only the re-entry rules, independent of other checks.
+- Each call replaces the settings. Stop before changing rules. Use
+  `engine.clear_reentry_rules("trend")` to restore unlimited re-entry
+  with no wait. Stopping, rebinding or clearing rules retains recorded
+  fills. Unregistering removes this history. Checkpoints retain it across restarts.
+
+Run `.venv/bin/python -B checks/check_strategy_reentry.py` to replay two
+entries, two exits and both blocked attempts without a broker connection.
+
+### Automated futures and options execution
+
+Use an INDEX or NSE underlying for signals and a single listed NFO contract
+for PAPER execution. BUY opens a long future, call or put. SELL closes that
+position. For a long put, define the bearish entry as the BUY condition.
+
+```python
+from breezex import StrategyEngine
+
+engine = StrategyEngine(timeframe=1)
+engine.create_strategy("index_call", "NIFTY", exchange="INDEX")
+engine.set_signal_rules("index_call", indicators={"ema": [9, 21]},
+                        entry=("EMA_9", ">", "EMA_21"),
+                        exit=("EMA_9", "<", "EMA_21"))
+engine.set_fno_execution("index_call", client, product="CALL", expiry=0,
+                         strike="ATM", lots=1)
+engine.set_auto_protection("index_call", stoploss=5, target=10)
+
+# With a connected PAPER client and a fresh instrument master
+client.ws_subscribe("NIFTY")
+# Once a fresh underlying tick has arrived
+contract = engine.preview_fno_contract("index_call")
+client.ws_subscribe(contract["symbol"])
+engine.start()
+engine.run_signal_cycle(client, print)
+```
+
+- Choose `product="FUT"` without a strike, or `"CALL"` / `"PUT"` with
+  a listed strike or `"ATM"`, `"ITM"`, `"OTM"`. ATM selects the nearest
+  listed strike for that side, preferring the lower strike on ties.
+  `steps=2` moves two listed strikes from ATM for ITM or OTM.
+  `expiry=0` selects the nearest active product expiry. Use a later
+  zero-based index or an explicit listed ISO date to override it.
+- Keep both the underlying and candidate contracts subscribed. ATM can
+  change after preview. The engine does not manage subscriptions or
+  fetch missing quotes. A missing or stale contract quote skips execution.
+  For offline selection pass `spot_price=25000` to the preview method.
+- The default is one lot. For dynamic sizing omit `lots` and supply
+  `allocation_percent` or `risk_percent` with a named PAPER reservation.
+  Use the contract price for `preview_auto_quantity(..., entry_price=...)`
+  and the underlying price for its optional `spot_price` argument.
+- Signals use underlying prices. Sizing, fills, stops and targets use
+  the contract's own quote and listed lot size. Inspect
+  `event["execution"]["contract"]` on order attempts or
+  `engine.get_auto_execution("index_call")["active_contract"]` after entry.
+  The filled contract stays pinned until exit. Protection can continue
+  during a longer NFO session if the signal loop stays running.
+- The next entry selects again. No automatic rollover, expiry settlement,
+  or short selling is included in this single-leg method. Close positions before
+  expiry. Use one execution binding per underlying per engine and client.
+
+Run `.venv/bin/python -B checks/check_strategy_fno.py` for a synthetic
+ATM change and an exit on the original contract without broker access.
+
+### Multi-leg options automation
+
+Use one underlying signal to open or close a same-expiry PAPER basket.
+BUY opens all legs in their configured directions. SELL reverses the
+filled quantities on the original contracts. This example trades a call
+spread using a connected PAPER client with a current instrument master.
+
+```python
+from breezex import StrategyEngine
+
+engine = StrategyEngine(timeframe=1)
+engine.create_strategy("spread", "NIFTY", exchange="INDEX")
+engine.set_signal_rules("spread", indicators={"ema": [9, 21]},
+                        entry=("EMA_9", ">", "EMA_21"),
+                        exit=("EMA_9", "<", "EMA_21"))
+engine.set_multileg_execution("spread", client, expiry=0, legs={
+    "lower": dict(instrument="CE", direction="LONG", strike="ATM", lots=1),
+    "upper": dict(instrument="CE", direction="SHORT", strike="OTM", steps=1, lots=1),
+})
+engine.set_auto_protection("spread", stoploss=500, target=300)
+client.ws_subscribe("NIFTY")
+# After a fresh underlying tick arrives
+legs = engine.preview_multileg_contracts("spread")
+for leg in legs.values():
+    client.ws_subscribe(leg["contract"]["symbol"])
+engine.start()
+engine.run_signal_cycle(client, print)
+```
+
+- Supply at least two uniquely named legs. Choose CE or PE, LONG or
+  SHORT, a fixed strike or ATM/ITM/OTM, and a positive lot count per leg.
+  All legs share an expiry date or zero-based expiry index. The preview
+  accepts `spot_price` for offline selection and returns signed units.
+  Keep candidate contracts subscribed as ATM changes. The engine pins
+  the actual filled contracts until exit.
+- The paper simulator stages all fills together. Missing or stale quotes,
+  duplicate contracts, pending orders, changed positions and failed
+  validation block the basket. Check `event["execution"]["status"]` and
+  `reason` for failures. Successful reports include per-leg order IDs,
+  quantities, sides and fill prices in `legs`. Inspect
+  `engine.get_auto_execution("spread")["active_legs"]` for open legs.
+- **Basket protection uses gross INR across all legs.** Stop-loss,
+  target, trailing amount and step refer to combined P&L from entry.
+  For example, a ₹10 gain on 65 long units and a ₹5 loss on 65 short
+  units give ₹325 gross P&L. A ₹300 target exits the entire basket
+  on that poll. Protection requires ongoing polling and fresh leg quotes.
+- One filled basket entry counts as one strategy trade. Client-wide order
+  and position limits apply per leg. If a manual change leaves only some
+  legs open, automatic exits are blocked. Reconcile the remaining positions
+  manually before continuing.
+- This PAPER model assumes full fills at cached LTPs. It does not model
+  short-option margin, fees, slippage, real-world partial fills, rollover
+  or expiry settlement. Use fixed lots and close positions before expiry.
+
+Run `.venv/bin/python -B checks/check_strategy_multileg.py` to replay the
+spread and its combined target exit without connecting to the broker.
+
+### Simultaneous multi-strategy execution
+
+Use one subscribed client to evaluate running strategies concurrently.
+The example assumes fresh quotes and sufficient candle history for both
+symbols. Without an execution binding it only reports signals.
+
+```python
+from breezex import StrategyEngine
+
+engine = StrategyEngine(timeframe=1)
+for name, symbol, period in [("fast", "RELIANCE", 5), ("slow", "SBIN", 20)]:
+    engine.create_strategy(name, symbol, exchange="NSE")
+    engine.set_signal_rules(name, indicators={"sma": [period]},
+                            entry=("close", ">", f"SMA_{period}"),
+                            exit=("close", "<", f"SMA_{period}"))
+engine.start()
+
+def report(event):
+    return event["signal"], event.get("execution")
+
+results = engine.run_multi_strategy_cycle(client, report, workers=2)
+print(results)
+# For continuous operation, use the blocking loop instead of a single cycle.
+# engine.run_multi_strategy_loop(client, report, workers=2, poll_seconds=1)
+```
+
+- The cycle returns a dictionary in registration order. Each eligible
+  registration reports `DISPATCHED` with the callback result, `SKIPPED`
+  for no new eligible event, or `ERROR` with exception details.
+  A dispatched callback can still report a blocked order. Inspect
+  `event["execution"]` for the paper outcome when execution is enabled.
+- The loop polls available strategies without waiting for every callback.
+  It keeps at most one outstanding task per strategy. A busy strategy
+  misses polls, including local protective checks. Keep handlers short
+  and thread-safe. Shared worker capacity is limited by `workers` (default 4).
+- Call `engine.get_multi_strategy_status()` for running state, per-strategy
+  counters, busy flags and the most recent error. Call `engine.stop_scheduler()`
+  from a callback or another thread to skip pending work and wait for active
+  handlers to finish before the loop returns its final status. Strategies
+  retain their lifecycle state. Only one runner may use an engine at a time.
+- Exceptions from one strategy leave other strategies running. A failed
+  callback does not reverse fills or replay the claimed event. All armed
+  strategies must share the supplied client. Order checks and fills
+  are serialized. When strategies compete for a shared limit, the first to
+  reach the check may win regardless of registration order. Use the
+  sequential `run_signal_cycle()` if registration order must determine priority.
+
+Run `.venv/bin/python -B checks/check_strategy_parallel.py` for an offline
+example that verifies two callbacks overlap.
+
+### Portfolio and strategy risk limits
+
+Bind PAPER execution before setting a strategy limit. The portfolio
+guard observes the entire supplied PAPER client. The strategy guard
+tracks positions opened by that registration, including their manual
+reductions and exits. The tighter applicable constraint governs an entry.
+
+```python
+# Example limits in INR for an already configured strategy
+engine.set_portfolio_risk(client, max_loss=3000, max_drawdown=2000,
+                          max_exposure=200000, max_positions=5)
+engine.set_strategy_risk("trend", max_loss=750, max_profit=1500,
+                         max_exposure=50000, exit_on_breach=True)
+print(engine.get_risk_status())         # portfolio
+print(engine.get_risk_status("trend"))  # one strategy
+```
+
+| Setting | Behaviour |
+| --- | --- |
+| `max_loss` | Block entries when observed daily gross P&L reaches the negative limit. |
+| `max_profit` | Block entries when observed daily gross P&L reaches the profit target. |
+| `max_drawdown` | Block entries after a fall from the highest observed daily P&L, starting at zero. |
+| `max_exposure` | Check gross marked value plus the proposed entry, summing absolute units times price for each leg. |
+| `max_positions` | Count open instruments including each proposed basket leg. |
+| `exit_on_breach` | Optionally attempt exits on a daily loss, profit or drawdown breach. Defaults to false. |
+
+- P&L combines realized and unrealized amounts before fees. Each eligible
+  signal poll and status query can latch a daily breach. Recovery does
+  not unlock entries. The lock resets on the next IST date. Daily P&L
+  checks require a flat start to the day and fresh cached marks (up to
+  five seconds old). Missing required data blocks entries. Inspect
+  `unavailable`, `breach` and `blocked_reason` for details.
+- Exposure and position limits apply to proposed entries and never force
+  a sale by themselves. Exposure uses contract value or option premium,
+  without margin offsets or a model of short-option loss. These controls
+  only gate this engine's automated PAPER entries. Existing client-wide
+  guards still apply. Manual orders and other engines are independent.
+- When enabled, risk exits run before schedules and signal confirmation.
+  A portfolio breach applies to each running bound strategy on its next
+  eligible poll. Check `event["trigger"] == "RISK"` and the execution
+  status. A blocked exit can retry while the breach is active. Manually
+  opened, externally changed, paused or stopped positions require manual
+  attention. Keep polling and maintain fresh subscriptions. Exits are
+  neither instantaneous nor guaranteed.
+- Each setter replaces that scope's limits. Use `engine.clear_risk_limits()`
+  for the portfolio or `engine.clear_risk_limits("trend")` for a strategy.
+  A latched daily breach cannot be cleared that day. Settings, observed
+  peaks and locks survive restarts when checkpoints are enabled.
+
+Run `.venv/bin/python -B checks/check_strategy_risk.py` for an offline
+loss-triggered PAPER exit followed by a blocked re-entry.
+
+### PAPER and LIVE automation modes
+
+**LIVE automation can send real orders.** Registration, previews and
+configuration alone never submit orders. Start with PAPER and a separate
+test client. Read the [ICICI Direct Breeze API requirements](https://api.icicidirect.com/breezeapi/documents/index.html)
+for registered static IP, API key and rate limits before using LIVE.
+
+```python
+# Default binding for a registered, inactive strategy with signal rules
+engine.set_auto_execution("trend", paper_client, quantity=2)
+print(engine.get_auto_execution("trend"))
+```
+
+To use LIVE, first reconcile any existing positions and stop the strategy.
+Clear the previous execution binding. Use a dedicated authenticated client
+with the exact trading symbol subscribed and a fresh instrument master.
+The following example arms one strategy. It does not start the engine.
+
+```python
+live_client.set_trading_mode("LIVE", confirm_live=True)
+engine.set_auto_execution("trend", live_client, quantity=2,
+                          mode="LIVE", confirm_live=True)
+print(engine.get_auto_execution("trend"))
+```
+
+- Only arm a strategy whose rules you intend to execute. Starting it and
+  calling a signal cycle or loop, including a concurrent runner, enables
+  real orders without a further prompt. The engine never switches the
+  client mode for you. Session renewal or changing client mode invalidates
+  the binding, even if the client later returns to LIVE.
+- LIVE supports long-only, fixed-unit NSE equities and exact dated NFO
+  contracts. Use a valid lot multiple and the actual index expiry where
+  applicable. Dynamic sizing, underlying-to-contract selection, baskets
+  and engine-level PAPER risk limits remain PAPER-only. Configure client
+  guards separately for LIVE. Signal confirmation, re-entry limits and
+  local stop, target and trailing checks are available.
+- The engine uses IOC limits at fresh cached LTPs and checks pending orders
+  and signed positions. Avoid manual trades or another bot on the same
+  stock code. Unrelated activity can prevent an exit. A quote can move
+  before the broker processes the request. Fills are never guaranteed.
+- A `SUBMITTED` event acknowledges a broker ID. On subsequent signal polls
+  the engine reads order details, net position and reported trades before
+  updating held quantity. No new order is sent while pending. Terminal
+  updates use `trigger="ORDER_UPDATE"` and include `filled_quantity` and
+  the weighted fill price when executed. A terminal partial entry counts
+  once. Partial exits retain the remaining units. Cooldowns and trade
+  counts use the IST time the engine verifies the fill.
+- Use `engine.refresh_live_execution("trend")` for a read-only pending
+  check even while stopped. Inspect `engine.get_auto_execution("trend")`
+  for held units and pending IDs. An unknown submission outcome halts
+  further writes. Check the broker order book, trade book and positions
+  before taking further action. Never blindly retry a submission.
+- Stopping a loop or strategy does not cancel orders or close positions.
+  Protection runs locally only while polling with fresh data and verified
+  fills. Broker calls can delay other strategies. LIVE recovery always disarms execution.
+  Reconcile directly with the broker after an interruption. When inactive,
+  `engine.clear_auto_execution("trend")` detaches a flat binding. If local
+  state still shows exposure or uncertainty, pass `reconciled=True` only
+  after independently resolving it. Detaching leaves the client mode
+  unchanged. Select PAPER explicitly before rebinding for simulation.
+
+Run `.venv/bin/python -B checks/check_strategy_modes.py` for a fully
+offline example. The check uses synthetic credentials, blocked network
+sockets and simulated broker responses. It does not test a real account.
+
+### Strategy state persistence and crash recovery
+
+Persistence is opt-in. Give an engine a new local SQLite path once.
+It automatically checkpoints strategy changes, order outcomes and event
+claims before calling handlers. The engine returns the committed revision
+from `save_state()`. Keep the file private. It contains strategy rules,
+order references and portfolio data.
+
+```python
+from pathlib import Path
+from breezex import StrategyEngine
+
+path = Path("strategies.sqlite")
+if path.exists():
+    # Supply a fresh, empty PAPER client if the snapshot includes a PAPER book.
+    engine = StrategyEngine.restore_state(path, client=paper_client)
+    print(engine.get_recovery_status())
+    print(engine.list_strategies())
+else:
+    engine = StrategyEngine(timeframe=1)
+    engine.save_state(path)
+    engine.create_strategy("trend", "RELIANCE", exchange="NSE")
+    engine.set_signal_rules("trend", entry=("close", ">", 100), exit=("close", "<", 100))
+    engine.set_auto_execution("trend", paper_client, quantity=2)
+    engine.set_auto_protection("trend", stoploss=5)
+```
+
+**PAPER recovery.** Review the restored positions and settings, reconnect
+feeds, restore subscriptions and allow candle history to warm up. Start
+each strategy explicitly when ready. All recovered registrations are
+stopped except disabled strategies, which stay disabled. Strategy-only
+checkpoints can be restored without a client.
+
+- The snapshot includes configuration, rules, schedules, watchlists,
+  tick and candle claims, confirmation streaks, re-entry history, risk
+  locks and peaks, selected contracts, protective levels and the PAPER
+  book. A previously claimed observation stays consumed even if its
+  callback failed or the process exited before the callback finished.
+- Use one dedicated PAPER client per checkpoint. If using a separate
+  `capital_db`, retain that database at its original path. The checkpoint
+  includes in-memory PAPER capital and client limits. Call
+  `engine.save_state()` after changes made directly on the client, including
+  manual PAPER orders, to flush them before the next engine checkpoint.
+- Credentials, connections, quote and candle caches, callbacks, custom
+  indicator functions, worker threads and square-off timers are excluded.
+  Re-register custom indicators and callbacks and review timed exits
+  before restarting. No local protection runs during downtime.
+
+**LIVE recovery.** The engine records order intent before sending a LIVE
+write. A crash can leave an intent without an acknowledgement even if the
+broker received the order. Recovery never replays the request. Use
+`engine.get_recovery_status()["live"]` to inspect saved symbols, known
+holdings, order IDs and interrupted requests. A local snapshot cannot
+establish the current broker position.
+
+1. Reconcile open orders, fills and positions directly with the broker.
+   Resolve any remaining exposure or pending orders independently.
+2. Only after reconciliation, call
+   `engine.acknowledge_live_recovery("trend", reconciled=True)` for each
+   affected registration. This clears the local hold and leaves execution
+   disarmed. Review trade counts and cooldowns for fills during downtime.
+3. Reconfigure execution and protection explicitly before starting.
+   No LIVE binding, automatic broker login or unattended restart is restored.
+
+**Storage behaviour.** Use one active engine per file. Restoring takes
+ownership of the next revision. An older writer cannot overwrite it.
+SQLite transactions preserve the last committed state after an interrupted
+write. Corrupt or unsupported checkpoints raise a validation error. On
+a failed save, stop the old runner, correct the storage problem and restore
+the last committed checkpoint. Avoid deleting the database to bypass
+a recovery hold. The file is unencrypted and should be kept on trusted
+local storage. Full snapshots grow with the PAPER order history.
+
+Run `.venv/bin/python -B checks/check_strategy_recovery.py` for an offline
+recovery demonstration with a restored trailing stop.
+
+### Reconnect and reconcile LIVE strategies
+
+Enable reconnect when first opening the feed. Keep the signal loop running.
+This example assumes an authenticated client and an existing LIVE strategy named
+`trend` for RELIANCE.
+
+```python
+client.ws_connect(auto_reconnect=True, max_retries=5, retry_delay=1)
+client.ws_subscribe("RELIANCE")
+print(bot.get_reconciliation_status("trend"))  # None before the first check
+print(bot.reconcile_strategy("trend"))         # immediate broker check
+```
+
+A dropped market feed or subscribed LIVE order feed blocks new strategy orders.
+The next signal poll after socket replacement checks the known order ID, fills,
+open orders and net quantity. A confirmed missed fill produces one `ORDER_UPDATE`
+during automatic reconciliation. A manual check applies confirmed fills directly.
+After `MATCHED`, signal evaluation can continue on the next poll. Local protective
+exits cannot execute during an outage or while waiting for fresh quotes.
+
+- `DISCONNECTED` waits for the feed. After retry exhaustion or a deliberate
+  disconnect, reconnect and restore subscriptions manually.
+- `PENDING` and `UNAVAILABLE` retry on signal polls at least two seconds apart.
+- `CONFLICT` blocks execution. Compare the broker order book, trades and position
+  with the strategy, resolve discrepancies and call `reconcile_strategy` again.
+  Same-stock trade comparisons include other expiries and use the daily tradebook.
+- `UNKNOWN` requires manual broker investigation. BreezeX never retries an
+  uncertain submission or adopts an unidentified order.
+
+For a restored LIVE strategy use `bot.reconcile_strategy("trend", client=client)`
+with the original broker account and instrument master. This reads LIVE data even
+with a PAPER client. The result leaves the saved recovery hold intact. Review any
+exposure and follow the recovery procedure above before explicitly rearming.
+The last check is a snapshot and does not continuously monitor account changes.
+
+Run `python3 checks/check_strategy_reconciliation.py` offline from the BreezeX
+directory to simulate a missed fill followed by a position conflict.
+
+### Strategy logs and execution journal
+
+Every engine keeps the latest 1,000 events across all strategies in memory.
+The execution journal filters that shared history. With `save_state()` enabled,
+SQLite checkpoints include the retained rows and `restore_state()` continues
+their sequence numbers. Older checkpoints start with empty history.
+
+```python
+# Use the engine that ran your strategy.
+recent = bot.get_strategy_logs("trend", limit=20)
+errors = bot.get_strategy_logs(event="ERROR")
+orders = bot.get_execution_journal("trend")
+fills = bot.get_execution_journal("trend", status="FILLED")
+count = bot.export_execution_journal("trend-orders.jsonl", "trend")
+```
+
+Filters ignore case. Results are independent copies in chronological order.
+The limit selects the latest matching rows. Event types include `LIFECYCLE`,
+`BINDING`, `SIGNAL`, `EXECUTION`, `RECONCILIATION` and `ERROR`. An execution
+row includes the signal and trigger when available, plus the action, status
+and available order details. Multi-leg fills keep their per-leg details.
+Suppressed confirmations appear as signals. Repeated polls of the same
+claimed observation do not create new decisions.
+
+A LIVE submission and its subsequent updates share an order ID. Count confirmed
+fills using filled quantities, including partial fills. Skipped and blocked
+decisions also appear in the journal. Use broker records for account-wide history.
+
+Export creates a new JSON Lines file and refuses to overwrite an existing path.
+Times and decimal prices are strings in the export. Protect these files as
+trading records. The optional `configure_logging()` diagnostics include sequence,
+event, mode and status. Callback exceptions record their type without the message.
+
+Run `python3 checks/check_strategy_journal.py` from the BreezeX directory for
+an offline PAPER example that checks a temporary export.
+
+### Strategy alerts and notifications
+
+Subscribe before starting the strategy. A synchronous Python callback receives
+an independent copy of each matching new journal row on a background thread.
+This example prints fills and blocked or rejected orders locally.
+
+```python
+def notify(row):
+    print(row["timestamp"], row["name"], row["mode"], row["status"],
+          row.get("action"), row.get("order_id"), row.get("reason"))
+
+token = bot.subscribe_strategy_alerts(
+    notify, name="trend", events="EXECUTION",
+    statuses=["FILLED", "BLOCKED", "REJECTED", "UNKNOWN"],
+)
+
+# Run your strategy here. After the last cycle, drain and detach the handler.
+if not bot.flush_strategy_alerts(token, timeout=5):
+    print("Alerts still pending")
+print(bot.get_strategy_alert_status(token))
+bot.unsubscribe_strategy_alerts(token)
+```
+
+Omit filters to receive every new journal event. Each of `name`, `events`,
+`statuses`, `mode` and `triggers` accepts a string or collection. Matching is
+case-insensitive. All supplied filters must match. For example, use
+`events=["RECONCILIATION", "ERROR"]` for connection checks and dispatch errors,
+or `triggers=["RISK", "PROTECTION"]` for protective decisions. LIVE order
+updates use `ORDER_UPDATE`. A submission and a fill are separate events.
+
+Each subscription has an independent queue of 256 waiting alerts by default.
+Set `queue_size` between 1 and 10,000. If full, it drops the oldest waiting row.
+Check `dropped`, `callback_errors`, `delivered`, `queued` and `in_flight` with
+`get_strategy_alert_status(token)`. A failed callback is counted once and
+delivery continues without retry. Unsubscribing discards queued rows and lets
+an in-flight callback finish.
+
+Delivery is best effort within the current process. Alerts can arrive before
+the corresponding checkpoint finishes. Subscribe again after restoring an
+engine. Existing journal rows are never replayed. No external messaging service
+is configured. Use a handler with bounded timeouts for external notifications.
+
+Run `python3 checks/check_strategy_alerts.py` from the BreezeX directory to
+simulate a PAPER entry and protective exit offline.
+
+### Strategy monitoring dashboard and runtime statistics
+
+Read the current engine from a monitoring thread or a strategy callback.
+These methods use local state and make no broker requests.
+
+```python
+dashboard = bot.get_strategy_dashboard()
+print(dashboard["summary"])
+print(dashboard["strategies"]["trend"])
+print(bot.get_strategy_runtime("trend"))
+report = bot.export_strategy_dashboard("strategy-dashboard.html")
+print(report.resolve())
+```
+
+Call the snapshot methods again to refresh. The standalone HTML export is
+static, contains strategy details and requires a new file path each time.
+The dashboard shows lifecycle and execution state, the last observed risk
+breach and reconciliation result, and delivery counters for active alerts.
+Local position labels reflect strategy ownership and may differ from broker
+holdings. A recovery hold appears as `RECOVERY` even though LIVE is disarmed.
+
+- Each dispatch attempt counts as one poll. A completed poll either dispatched
+  a callback, skipped it or raised an error. A busy poll is still in progress.
+- Durations include strategy evaluation, execution and callback time. The
+  monitor uses a monotonic timer for milliseconds and wall-clock IST timestamps.
+- Fills count execution reports with confirmed fills, including partial fills.
+  One basket report counts once. A callback error can accompany a fill.
+  A skipped order decision can still produce a dispatched callback.
+- Counters span pause, stop and restart within one registration. Unregistering
+  or restoring an engine resets runtime statistics. Saved journal history is
+  independent of these counters.
+
+Run `python3 checks/check_strategy_dashboard.py` from the BreezeX directory.
+It prints a temporary HTML path after simulating a PAPER entry and stop-loss exit.
+
+### Phase 10 validation
+
+Run `python3 checks/check_phase10.py` from the BreezeX directory with the
+editable installation to exercise all 25 offline strategy demos. See the
+[Phase 10 validation guide](docs/VALIDATION_PHASE10.md) for regression
+commands, integration scenarios and the limits of simulated broker testing.
+
 ## Backtesting guide
 
 See [Phase 9 validation](docs/VALIDATION_PHASE9.md) for test coverage and limitations.

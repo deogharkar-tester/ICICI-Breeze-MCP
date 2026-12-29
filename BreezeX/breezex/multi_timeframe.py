@@ -17,7 +17,7 @@ def _times(values):
     return times
 
 
-def aggregate(frame, targets, source_timeframe, completed_only, segment, index_expiry):
+def aggregate(frame, targets, source_timeframe, completed_only, segment, index_expiry, *, as_of=None, cas=False):
     import pandas as pd
     base = timeframe(source_timeframe)
     if base == 1440 or segment not in ("NSE", "NFO") or type(completed_only) is not bool:
@@ -49,12 +49,12 @@ def aggregate(frame, targets, source_timeframe, completed_only, segment, index_e
     if "candle_end" in frame:
         frame["_end"] = _times(frame.candle_end)
     unit = pd.Timedelta(minutes=base)
-    now = pd.Timestamp(calendar._now()).tz_localize(None)
+    now = pd.Timestamp(calendar._now() if as_of is None else as_of).tz_localize(None)
     outputs = {key: [] for key in targets}
     for day, bars in frame.groupby(frame.index.normalize()):
         date = day.date()
         start = pd.Timestamp.combine(date, calendar.session_open(date))
-        stop = pd.Timestamp.combine(date, calendar.session_close(date, segment, index_expiry))
+        stop = pd.Timestamp.combine(date, calendar.session_close(date, segment, index_expiry, cas))
         offsets = bars.index - start
         if (bars.index < start).any() or (bars.index >= stop).any() or (offsets % unit != pd.Timedelta(0)).any():
             raise ValidationError("Source candle outside the session or off the source timeframe grid.")

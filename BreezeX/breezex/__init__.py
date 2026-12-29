@@ -2,6 +2,7 @@
 from . import api, config
 from .authentication import Session
 from .client import BreezeX
+from .automation import StrategyConfig, StrategyDefinition, StrategyEngine
 from .backtesting import BacktestConfig, BacktestEngine
 from .indicators import IndicatorEngine
 from .orders import OrderPreview
@@ -25,6 +26,7 @@ from .exceptions import (
 )
 
 __all__ = [
+    "StrategyConfig", "StrategyDefinition", "StrategyEngine",
     "BacktestConfig", "BacktestEngine", "IndicatorEngine", "OrderPreview",
     "download_instrument_master", "InstrumentMasterError", "InstrumentDownloadError", "InvalidInstrumentMasterError",
     "CalendarUnavailableError", "ValidationError",
