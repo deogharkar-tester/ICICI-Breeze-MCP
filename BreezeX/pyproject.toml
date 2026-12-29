@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "breezex"
-version = "0.10.0"
+version = "0.11.0"
 requires-python = ">=3.11"
 dependencies = ["pandas>=2.2", "tzdata"]
 description = "Python library for trading and backtesting with the ICICI Direct Breeze API."
