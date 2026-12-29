@@ -7,7 +7,7 @@ name = "breezex"
 version = "0.10.0"
 requires-python = ">=3.11"
 dependencies = ["pandas>=2.2", "tzdata"]
-description = "Unofficial Python client for the ICICI Direct Breeze API with live quotes, options analytics, order management, portfolio analytics, risk controls, execution reporting and offline backtesting"
+description = "Python library for trading and backtesting with the ICICI Direct Breeze API."
 authors = [{ name = "Devendra Deogharkar" }]
 readme = "README.md"
 license = "MIT"

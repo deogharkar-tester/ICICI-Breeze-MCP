@@ -1,16 +1,93 @@
-# BreezeX 0.10.0
+# BreezeX
 
-BreezeX is an independent, unofficial Python client for the ICICI Direct Breeze API.
-**PAPER is the default. LIVE can place, modify and cancel real orders and submit position exits.** Use your own credentials and review
+BreezeX is a Python library for trading and backtesting with the ICICI Direct Breeze API.
+Use it to fetch market data, analyse options, test strategies on historical candles,
+and manage orders and positions.
+
+BreezeX is an independent project. **Order execution defaults to PAPER mode.**
+Switching to LIVE allows real orders and position exits. Review
 [ICICI Direct's restrictions on third-party trading integrations](https://www.icicidirect.com/faqs/fno/how-can-i-use-a-third-party-platform-to-trade-via-breeze-api)
-before use. Never share your API secret or session token.
+before connecting your account. Keep your API secret and session token private.
 
-## What's new in 0.10.0 • Phase 9 backtesting
+## Features
 
-All 20 points are complete in the local 0.10.0 build. Backtesting with
-local data requires no credentials or WebSocket connection. The 0.9.0
-artifacts predate backtesting. See [Phase 9 validation](docs/VALIDATION_PHASE9.md)
-for package verification, coverage and limitations.
+- **Market data** — Fetch live prices, historical candles, market depth and streaming ticks.
+- **Options analytics** — Explore option chains, select ATM, ITM and OTM strikes, and calculate implied volatility and Greeks.
+- **Technical indicators** — Build signals with moving averages, RSI, MACD, Supertrend and other indicators.
+- **Order management** — Place, modify, cancel and track orders. Manage stop-loss, target and trailing exits.
+- **Portfolio and risk** — Track holdings, positions, funds and P&L. Set daily loss and trade limits.
+- **Backtesting** — Replay historical candles, simulate costs and compare strategies across a portfolio.
+
+## What's new in 0.10.0
+
+The new `BacktestEngine` runs offline with your own candles. Test intraday,
+positional and multi-leg options strategies, then inspect the trades and equity curve.
+
+- [Build a strategy](#backtest-strategy-definition-and-execution) and [simulate orders](#simulated-order-execution).
+- [Compare parameters](#strategy-parameter-optimization-and-grid-search) and [test on unseen data](#walk-forward-optimization-and-out-of-sample-validation).
+- [Export trade reports](#trade-logs-and-detailed-backtest-reports) and [interactive charts](#equity-curve-drawdown-charts-and-backtest-visualization).
+
+## Installation
+
+Use Python 3.11 or newer. From the BreezeX source directory, create a virtual
+environment and install the library with WebSocket support.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -e '.[websocket]'
+```
+
+For REST and offline backtesting only, use `python3 -m pip install -e .`.
+To upgrade an existing editable installation, update the source and repeat
+the install command in your active environment.
+
+## Quick start
+
+### Run an offline backtest
+
+This example uses three synthetic candles. It requires no API credentials.
+The first close triggers a buy at the next open of ₹100. The final close
+exits at ₹103, giving a simulated ₹30 profit on ten units with zero costs.
+
+```python
+import pandas as pd
+from breezex import BacktestEngine
+
+bars = pd.DataFrame({
+    "timestamp": pd.date_range("2026-01-05 09:15", periods=3, freq="min"),
+    "open":  [98, 100, 101],
+    "high":  [99, 102, 104],
+    "low":   [97, 100, 100],
+    "close": [99, 101, 103],
+})
+
+bt = BacktestEngine(initial_capital=100000)
+bt.prepare_backtest_data(bars)
+bt.set_entry_conditions(("close", "==", 99))
+bt.set_trading_session(settle_at_end=True)
+result = bt.run_backtest(execute_orders=True, quantity=10)
+print(result.NET_PNL.iloc[-1])  # 30.00
+```
+
+### Fetch live market prices
+
+After [configuring your credentials](#authentication), run this read-only example.
+
+```python
+from breezex import BreezeX
+
+client = BreezeX()
+print(client.get_ltp_data(names=["NIFTY", "ICICIBANK"]))
+```
+
+For historical candles and option chains, see [Market data](#market-data).
+For a longer read-only demo, run `python3 examples/example.py`.
+
+## Backtesting guide
+
+See [Phase 9 validation](docs/VALIDATION_PHASE9.md) for test coverage and limitations.
+The 0.9.0 release predates backtesting.
 
 Run the offline checks from the BreezeX directory with the project environment.
 
@@ -1868,21 +1945,6 @@ Existing strategies still use `from breezex import BreezeX`.
 The [0.7.0 validation](docs/VALIDATION_PHASE6.md) covered 338 offline tests, including
 108 order management tests. Live broker execution was outside the offline test scope.
 
-## Quick start
-
-From the BreezeX directory, use Python 3.11 or newer. Skip the first command if
-you already have a virtual environment.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[websocket]'
-```
-
-For REST only, install with `python -m pip install -e .` instead.
-After [configuring credentials](#authentication), run `python examples/example.py`
-for a read-only demo.
-
 ## Project layout
 
 - [breezex/](breezex/) contains the installable library.
@@ -2949,7 +3011,7 @@ are available. Missing files raise InvalidInstrumentMasterError.
 Six additional columns support existing strategy filters: SM_SYMBOL_NAME,
 SEM_INSTRUMENT_NAME, SEM_EXM_EXCH_ID, SEM_EXPIRY_DATE, SEM_CUSTOM_SYMBOL and
 SEM_LOT_UNITS. SEM_EXM_EXCH_ID is NSE for both segments. Use exchange to select NFO.
-Full Dhan schema compatibility and MCX records are outside this release.
+These aliases cover only the six fields listed above. The instrument master excludes MCX records.
 
 Search is case insensitive and tries exact identifiers first. Use exact=False
 to include substring matches across symbols and company names, or exact=True
