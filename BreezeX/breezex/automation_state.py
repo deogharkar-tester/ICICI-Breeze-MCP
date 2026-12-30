@@ -12,10 +12,12 @@ from time import monotonic
 
 from . import trading_calendar as calendar
 from .automation_execution import PaperExecution
+from .automation_hedge import DeltaHedge
+from .automation_roll import RollPolicy
 from .automation_fno import FnoExecution, Contract, Route
 from .automation_live import LiveExecution
 from .automation_multileg import BasketExecution, Leg, Position
-from .automation_protection import Protection
+from .automation_protection import PremiumProtection, Protection
 from .automation_reentry import Reentry
 from .automation_risk import Limits, RiskGuard
 from .automation_sizing import EntrySizing
@@ -33,7 +35,7 @@ def _types():
     from .automation import StrategyDefinition, StrategyConfig, _Registration, _Schedule, _Confirmation
     return {cls.__name__: cls for cls in (
         StrategyDefinition, StrategyConfig, _Registration, _Schedule, _Confirmation, Reentry,
-        *_EXECUTIONS, Protection, EntrySizing, Contract, Route, Leg, Position, Limits, Trail, OrderPreview)}
+        *_EXECUTIONS, RollPolicy, DeltaHedge, Protection, PremiumProtection, EntrySizing, Contract, Route, Leg, Position, Limits, Trail, OrderPreview)}
 
 
 def _encode(value, types):

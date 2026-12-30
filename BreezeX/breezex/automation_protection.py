@@ -66,3 +66,59 @@ class Protection:
         if target is not None and price >= target:
             return replace(state, triggered="TARGET")
         return state
+
+
+@dataclass(frozen=True, slots=True)
+class PremiumProtection:
+    """Basket thresholds in reduced-ratio points or percent of the entry premium."""
+    stoploss: Decimal | None
+    target: Decimal | None
+    unit: str
+    entry: Decimal | None = None
+    current: Decimal | None = None
+    last_trade_time: datetime | None = None
+    triggered: str | None = None
+
+    @classmethod
+    def configure(cls, stoploss, target, unit):
+        if not isinstance(unit, str) or unit.strip().upper() not in ("POINTS", "PERCENT"):
+            raise ValidationError("Choose POINTS or PERCENT for combined premium protection.")
+        values = Protection.configure(stoploss, target, None, None)
+        return cls(values.stoploss, values.target, unit.strip().upper())
+
+    def reset(self):
+        return PremiumProtection(self.stoploss, self.target, self.unit)
+
+    def start(self, debit):
+        if self.unit == "PERCENT" and debit == 0:
+            raise ValidationError("Percentage protection requires a nonzero net entry premium.")
+        return replace(self.reset(), entry=debit, current=debit)
+
+    def levels(self):
+        if self.entry is None:
+            return None, None
+        scale = abs(self.entry) / 100 if self.unit == "PERCENT" else Decimal(1)
+        return (self.entry - self.stoploss * scale if self.stoploss else None,
+                self.entry + self.target * scale if self.target else None)
+
+    def observe(self, debit, stamp, *, prefix="PREMIUM"):
+        stop, target = self.levels()
+        reason = self.triggered
+        if not reason:
+            if stop is not None and debit <= stop:
+                reason = prefix + "_STOPLOSS"
+            elif target is not None and debit >= target:
+                reason = prefix + "_TARGET"
+        return replace(self, current=debit, last_trade_time=stamp, triggered=reason)
+
+    def snapshot(self):
+        stop, target = self.levels()
+        # Keep the display convention fixed even when the spread crosses zero.
+        side = None if self.entry is None else ("CREDIT" if self.entry < 0 else "DEBIT")
+        sign = -1 if side == "CREDIT" else 1
+        def display(value):
+            return sign * value if value is not None else None
+        return dict(unit=self.unit, stoploss=self.stoploss, target=self.target, side=side,
+                    entry_premium=display(self.entry), current_premium=display(self.current),
+                    stop_premium=display(stop), target_premium=display(target),
+                    last_trade_time=self.last_trade_time, triggered=self.triggered)

@@ -1,7 +1,6 @@
 # BreezeX Phase 10 validation
 
-This covers the strategy automation source checkout. The existing 0.10.0
-release artifacts predate Phase 10. Validation used Python 3.12.16, pandas
+BreezeX 0.11.0 includes Phase 10 strategy automation. Validation used Python 3.12.16, pandas
 3.1.2 and the WebSocket extra.
 
 ## Reproduce the checks

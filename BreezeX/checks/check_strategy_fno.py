@@ -27,8 +27,8 @@ def ladder(target, timeout):
 
 
 @contextmanager
-def market():
-    with simulation(download=ladder) as (bot, client, step):
+def market(*, download=ladder):
+    with simulation(download=download) as (bot, client, step):
         bot.clear_auto_execution("trend")
         bot.update_strategy("trend", symbol="NIFTY", exchange="INDEX")
         bot.set_signal_rules("trend", entry=("close", ">", 24990), exit=("close", "<", 24990))

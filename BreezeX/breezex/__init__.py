@@ -5,6 +5,7 @@ from .client import BreezeX
 from .automation import StrategyConfig, StrategyDefinition, StrategyEngine
 from .backtesting import BacktestConfig, BacktestEngine
 from .indicators import IndicatorEngine
+from .option_strategy import OptionLeg, OptionStrategy, OptionStrategyConfig, OptionStrategyEngine
 from .orders import OrderPreview
 from .instrument_master import download_instrument_master
 from .logger import configure_logging, disable_logging
@@ -26,6 +27,7 @@ from .exceptions import (
 )
 
 __all__ = [
+    "OptionLeg", "OptionStrategy", "OptionStrategyConfig", "OptionStrategyEngine",
     "StrategyConfig", "StrategyDefinition", "StrategyEngine",
     "BacktestConfig", "BacktestEngine", "IndicatorEngine", "OrderPreview",
     "download_instrument_master", "InstrumentMasterError", "InstrumentDownloadError", "InvalidInstrumentMasterError",

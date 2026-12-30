@@ -63,7 +63,29 @@ def _evaluate(trial, quantity, multileg, window, sessions_per_year, risk_free_pc
     return metrics, None if window else result
 
 
+def _evaluate_options(trial, plan, candles, settings, sessions_per_year, risk_free_pct):
+    result = trial.run_option_strategy_backtest(plan, candles, **settings)
+    metrics = trial.get_performance_metrics(result, sessions_per_year=sessions_per_year,
+                                            risk_free_pct=risk_free_pct)
+    return metrics, result
+
+
 class Optimization:
+    def optimize_option_strategy(self, plan, candles, param_grid, *, lot_size, objective="return_pct",
+                                 maximize=None, min_trades=1, max_runs=1000, constraint=None,
+                                 sessions_per_year=252, risk_free_pct=0, workers=1, backend="thread",
+                                 **settings):
+        """Rank historical basket exits and quantity multiples on identical option data."""
+        if not isinstance(param_grid, Mapping) or set(param_grid) - {"stop_loss", "target", "lots_multiplier"}:
+            raise ValidationError("Choose stop_loss, target and/or lots_multiplier for the options grid.")
+        if set(settings).intersection(param_grid):
+            raise ValidationError("Specify each setting either as fixed or in the grid.")
+        inputs = (plan, deepcopy(candles), dict(settings, lot_size=lot_size))
+        return self._search(param_grid, objective=objective, maximize=maximize, min_trades=min_trades,
+                            max_runs=max_runs, constraint=constraint, configure=None, quantity=None,
+                            multileg=None, sessions_per_year=sessions_per_year, risk_free_pct=risk_free_pct,
+                            window=False, workers=workers, backend=backend, option_inputs=inputs)
+
     def grid_search(self, param_grid, *, objective="return_pct", maximize=None, min_trades=1,
                     max_runs=1000, constraint=None, configure=None, quantity=None, multileg=None,
                     sessions_per_year=252, risk_free_pct=0, workers=1, backend="thread"):
@@ -74,7 +96,7 @@ class Optimization:
                             window=False, workers=workers, backend=backend)
 
     def _search(self, param_grid, *, objective, maximize, min_trades, max_runs, constraint, configure,
-                quantity, multileg, sessions_per_year, risk_free_pct, window, workers, backend):
+                quantity, multileg, sessions_per_year, risk_free_pct, window, workers, backend, option_inputs=None):
         import pandas as pd
         from .engine import BacktestEngine
         candidates = _grid(param_grid, max_runs)
@@ -115,6 +137,11 @@ class Optimization:
                 trial._contract, trial._strategy = contract, strategy
                 trial._exits, trial._sizing = exits, sizing
                 trial._schedules, trial._session_rules = schedules.copy(), session
+                if option_inputs is not None:
+                    plan, candles, settings = option_inputs
+                    options = (plan, candles, {**settings, **params}, sessions_per_year, risk_free_pct)
+                    yield row, trial, deepcopy(options) if workers > 1 and backend == "thread" else options
+                    continue
                 original_data = trial._data
                 if configure is None:
                     trial._strategy = _parameterize(strategy, deepcopy(params))
@@ -126,7 +153,8 @@ class Optimization:
                 basket = deepcopy(multileg) if workers > 1 and backend == "thread" else multileg
                 yield row, trial, (quantity, basket, window, sessions_per_year, risk_free_pct)
 
-        for row, trial, (metrics, result) in ordered_jobs(_evaluate, jobs(), workers, backend):
+        evaluate = _evaluate_options if option_inputs is not None else _evaluate
+        for row, trial, (metrics, result) in ordered_jobs(evaluate, jobs(), workers, backend):
             score = metrics[objective]
             row.update(metrics, score=score)
             if metrics["closed_trades"] < min_trades:

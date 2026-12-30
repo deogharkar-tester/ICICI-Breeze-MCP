@@ -8,7 +8,7 @@ from uuid import uuid4
 from .exceptions import ValidationError
 
 
-_TRIGGERS = {"CANDLE_CLOSE", "TICK", "RISK", "PROTECTION", "ORDER_UPDATE"}
+_TRIGGERS = {"ROLL", "DELTA_HEDGE", "CANDLE_CLOSE", "TICK", "RISK", "PROTECTION", "ORDER_UPDATE"}
 _EVENTS = {"LIFECYCLE", "BINDING", "SIGNAL", "EXECUTION", "RECONCILIATION", "ERROR"}
 
 

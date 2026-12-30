@@ -43,9 +43,19 @@ class JournalMixin:
             self._record(definition, "SIGNAL", "EMITTED" if emitted else "SUPPRESSED", **fields)
             return
         for key in ("action", "order_id", "quantity", "filled_quantity", "limit_price", "fill_price",
-                    "filled_at", "observed_at", "gross_pnl"):
+                    "filled_at", "observed_at", "gross_pnl", "execution_sequence", "failed_leg",
+                    "requested_quantity", "observed_quantity", "rollback"):
             if key in report:
                 fields[key] = report[key]
+        for key in ("closed_legs", "delta_hedge", "leg_protection", "triggered_legs", "remaining_legs"):
+            value = event.get(key) or report.get(key)
+            if value:
+                fields[key] = deepcopy(value)
+        premium = event.get("premium_protection") or report.get("premium_protection")
+        if premium:
+            fields["premium_protection"] = deepcopy(premium)
+        if report.get("action") == "HEDGE" and report.get("symbol"):
+            fields.update(contract=report["symbol"], side=report["side"])
         if report.get("contract"):
             fields["contract"] = report["contract"]["symbol"]
         if report.get("legs"):

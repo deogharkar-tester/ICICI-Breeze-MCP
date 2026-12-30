@@ -14,9 +14,11 @@ from .automation_journal import JournalMixin
 from .automation_live import LiveExecution, connection_stamp
 from .automation_reconciliation import compare, restored_execution
 from .automation_fno import FnoExecution, Route
+from .automation_hedge import DeltaHedge, HEDGE
+from .automation_roll import RollPolicy
 from .automation_multileg import BasketExecution, configure_legs
 from .automation_parallel import MultiStrategyMixin
-from .automation_protection import Protection
+from .automation_protection import PremiumProtection, Protection
 from .automation_sizing import EntrySizing
 from .automation_reentry import Reentry
 from .automation_risk import StrategyRiskMixin
@@ -636,7 +638,10 @@ class StrategyEngine(MonitorMixin, AlertMixin, JournalMixin, PersistenceMixin, S
                     record = replace(record, execution=execution)
                     self._strategies[key] = record
                     self._checkpoint()
-                if not event and (risk or closed or (execution.protection and execution.protection.triggered)):
+                premium = getattr(execution, "premium_protection", None)
+                if not event and (risk or closed or (execution.protection and execution.protection.triggered)
+                                  or (premium and premium.triggered)
+                                  or (isinstance(execution, BasketExecution) and execution.leg_triggered)):
                     return None
             if market_only and not market["eligible"] and event is None:
                 return None
@@ -652,6 +657,13 @@ class StrategyEngine(MonitorMixin, AlertMixin, JournalMixin, PersistenceMixin, S
         if signals:
             if event is None:
                 event = self._claim_signal(key, record, signal_client, stop)
+            if (isinstance(record.execution, BasketExecution)
+                    and (record.execution.rolling or record.execution.hedge)
+                    and record.execution.active and (event is None or
+                    (event.get("execution", {}).get("status") == "SKIPPED" and event["signal"] != "SELL"))):
+                update = self._maintain_basket(key, record, stop)
+                if update:
+                    event = update
             if event is None:
                 return None
             return record.definition.name, callback(event)
@@ -716,9 +728,11 @@ class StrategyEngine(MonitorMixin, AlertMixin, JournalMixin, PersistenceMixin, S
         route = Route.configure(product, expiry, strike, steps, lots)
         return self._bind_execution(name, FnoExecution(client, None, sizing=sizing, route=route))
 
-    def set_multileg_execution(self, name, client, *, legs, expiry=0):
+    def set_multileg_execution(self, name, client, *, legs, expiry=0, sequence="BUY_FIRST", require_depth=False):
         """Bind named long and short options to one underlying strategy in PAPER mode."""
-        return self._bind_execution(name, BasketExecution(client, configure_legs(legs, expiry)))
+        execution = BasketExecution(client, configure_legs(legs, expiry),
+                                    sequence=sequence, require_depth=require_depth)
+        return self._bind_execution(name, execution)
 
     def preview_multileg_contracts(self, name, *, spot_price=None):
         """Resolve all legs without orders, retaining pinned contracts while open."""
@@ -894,6 +908,208 @@ class StrategyEngine(MonitorMixin, AlertMixin, JournalMixin, PersistenceMixin, S
                 self._record(self._strategies[_key(name)].definition, "BINDING", "DISARMED")
                 self._strategies[_key(name)] = replace(record, execution=None, revision=record.revision + 1)
                 self._checkpoint()
+
+    def set_adjustment_rules(self, name, *, rules, reentry_after=(), max_adjustments=1, cooldown_seconds=0):
+        """Replace a PAPER basket on directional spot moves. Re-entry requires a fresh BUY."""
+        with self._lock:
+            basket = self._registration(name).execution
+            if not isinstance(basket, BasketExecution):
+                raise ValidationError("Bind a PAPER basket before setting adjustments.")
+            policy = RollPolicy.for_adjustments(basket, rules, reentry_after, max_adjustments, cooldown_seconds)
+            return self._configure_roll(name, policy, adjustments=True)
+
+    def get_adjustment_rules(self, name):
+        with self._lock:
+            policy = getattr(self._registration(name).execution, "rolling", None)
+            return asdict(policy) if policy and policy.adjustments else None
+
+    def clear_adjustment_rules(self, name):
+        return self._configure_roll(name, None, adjustments=True)
+
+    def set_auto_roll(self, name, *, strike_move=None, rollover_days=None, rollover_time="14:30",
+                      max_rolls=1, cooldown_seconds=0):
+        """Enable automatic whole-basket strike moves and/or expiry rolls in PAPER mode."""
+        policy = RollPolicy.configure(strike_move, rollover_days, rollover_time, max_rolls, cooldown_seconds)
+        return self._configure_roll(name, policy)
+
+    def clear_auto_roll(self, name):
+        return self._configure_roll(name, None)
+
+    def _configure_roll(self, name, policy, *, adjustments=False):
+        with self._lock:
+            record = self._registration(name)
+            _require_inactive(record)
+            if not isinstance(record.execution, BasketExecution) or record.execution.active:
+                raise ValidationError("Bind a flat PAPER basket before configuring automatic rolling.")
+            existing = record.execution.rolling
+            if existing and bool(existing.adjustments) != adjustments:
+                raise ValidationError("Clear the existing roll or adjustment policy before switching.")
+            execution = replace(record.execution, rolling=policy)
+            self._strategies[_key(name)] = replace(record, execution=execution, revision=record.revision + 1)
+            self._checkpoint()
+            return asdict(policy) if policy else None
+
+    def get_auto_roll(self, name):
+        with self._lock:
+            policy = getattr(self._registration(name).execution, "rolling", None)
+            return asdict(policy) if policy and not policy.adjustments else None
+
+    def preview_roll(self, name, *, next_expiry=False, direction=None):
+        """Preview a due roll or the next listed expiry without placing orders."""
+        with self._lock:
+            record = self._registration(name)
+            basket = record.execution
+            if not isinstance(basket, BasketExecution) or not basket.rolling or type(next_expiry) is not bool:
+                raise ValidationError("Configure automatic rolling and supply a boolean next_expiry.")
+            with basket.client._mode_lock, basket.client._stream.ticks.condition:
+                proposal = basket.rolling.proposal(basket, record.definition, calendar._now(),
+                                                   preview=next_expiry, direction=direction)
+                if not proposal:
+                    return None
+                reason, candidate, positions, spot = proposal
+                return dict(reason=reason, spot=spot, legs={p.name: asdict(p) for p in positions},
+                            future=candidate.hedge.contract.symbol if candidate.hedge else None)
+
+    def set_delta_hedging(self, name, *, max_lots, risk_free_rate, iv=None, dividend_yield=0,
+                          target_delta=0, delta_band=0, cooldown_seconds=0, expiry=0):
+        """Pin an NFO future to a flat PAPER basket and enable whole-lot Delta adjustments."""
+        with self._lock:
+            record = self._registration(name)
+            basket = record.execution
+            _require_inactive(record)
+            if not isinstance(basket, BasketExecution) or basket.active:
+                raise ValidationError("Bind a flat PAPER basket before configuring Delta hedging.")
+            if any(leg.name.casefold() == HEDGE for leg in basket.legs):
+                raise ValidationError("Reserve the delta_hedge leg name for the future.")
+            future = Route.configure("FUT", expiry, None, 1, 1).resolve(basket.client, record.definition)
+            hedge = DeltaHedge.configure(future, max_lots, risk_free_rate, dividend_yield, iv,
+                                         target_delta, delta_band, cooldown_seconds)
+            self._strategies[_key(name)] = replace(record, execution=replace(basket, hedge=hedge),
+                                                    revision=record.revision + 1)
+            self._checkpoint()
+            return hedge.snapshot()
+
+    def get_delta_hedging(self, name):
+        with self._lock:
+            hedge = getattr(self._registration(name).execution, "hedge", None)
+            return hedge.snapshot() if hedge else None
+
+    def clear_delta_hedging(self, name):
+        with self._lock:
+            record = self._registration(name)
+            _require_inactive(record)
+            if not isinstance(record.execution, BasketExecution) or record.execution.active:
+                raise ValidationError("Stop and flatten the PAPER basket before removing the hedge.")
+            self._strategies[_key(name)] = replace(record, execution=replace(record.execution, hedge=None),
+                                                    revision=record.revision + 1)
+            self._checkpoint()
+
+    def _maintain_basket(self, key, record, stop):
+        with self._lock:
+            current = self._strategies.get(key)
+            if (not current or current.execution is not record.execution or current.status != record.status
+                    or current.revision != record.revision or (stop and stop.is_set())):
+                return None
+            self._check_storage()
+            def guard(exposure, legs):
+                reason, _ = self._check_risk(key, exposure=exposure, legs=legs)
+                if reason:
+                    raise ValidationError(reason)
+            basket, report = current.execution, None
+            trigger, reason = "ROLL", None
+            if basket.rolling:
+                basket, report, reason = basket.roll(current.definition, current.reentry, guard)
+            if not report and basket.hedge:
+                trigger, reason = "DELTA_HEDGE", "REBALANCE"
+                basket, report = basket.rebalance(current.definition, guard)
+            reentry = current.reentry
+            event = None
+            if report:
+                if report["status"] == "FILLED":
+                    if trigger == "ROLL":
+                        for leg in report["legs"].values():
+                            self._entry_owners[leg["order_id"]] = key
+                        reentry = reentry.entered(report["filled_at"])
+                    else:
+                        self._entry_owners[report["order_id"]] = key
+                event = dict(name=current.definition.name, symbol=current.definition.symbol,
+                             timeframe=current.definition.config.timeframe, signal="HOLD", trigger=trigger,
+                             reason=reason, is_closed=False, candle_end=None, values={}, execution=report)
+                self._record_signal(current.definition, event)
+            if basket != current.execution:
+                self._strategies[key] = replace(current, execution=basket, reentry=reentry)
+            if report or basket != current.execution:
+                self._checkpoint()
+            return event
+
+    def set_leg_protection(self, name, leg, *, stoploss=None, target=None, unit="POINTS", exit_scope="BASKET"):
+        """Protect one option by premium movement, exiting the basket or only triggered legs."""
+        if not isinstance(exit_scope, str) or exit_scope.strip().upper() not in ("BASKET", "LEG"):
+            raise ValidationError("Choose BASKET or LEG for exit_scope.")
+        policy = PremiumProtection.configure(stoploss, target, unit)
+        return self._configure_leg(name, leg, policy, exit_scope.strip().upper())
+
+    def clear_leg_protection(self, name, leg=None):
+        """Remove one named rule, or all leg rules when leg is omitted."""
+        return self._configure_leg(name, leg, None, None)
+
+    def _configure_leg(self, name, leg, policy, scope):
+        with self._lock:
+            record = self._registration(name)
+            _require_inactive(record)
+            basket = record.execution
+            if not isinstance(basket, BasketExecution) or basket.active:
+                raise ValidationError("Bind a flat PAPER option basket before configuring leg exits.")
+            rules = {key: (rule, mode) for key, rule, mode in basket.leg_rules}
+            if leg is None and policy is None:
+                rules.clear()
+            else:
+                key = basket.leg_name(leg)
+                if policy is None:
+                    rules.pop(key, None)
+                else:
+                    rules[key] = (policy, scope)
+            ordered = tuple((item.name, *rules[item.name]) for item in basket.legs if item.name in rules)
+            if ordered != basket.leg_rules:
+                execution = replace(basket, leg_rules=ordered)
+                self._strategies[_key(name)] = replace(record, execution=execution, revision=record.revision + 1)
+                self._checkpoint()
+            return self.get_leg_protection(name, leg) if policy else None
+
+    def get_leg_protection(self, name, leg=None):
+        """Return detached premium thresholds for one leg or all configured legs."""
+        with self._lock:
+            basket = self._registration(name).execution
+            if not isinstance(basket, BasketExecution):
+                raise ValidationError("Bind a PAPER option basket first.")
+            rules = basket.leg_snapshot()
+            return rules if leg is None else rules.get(basket.leg_name(leg))
+
+    def set_combined_premium_protection(self, name, *, stoploss=None, target=None, unit="POINTS"):
+        """Configure a full PAPER basket exit on an adverse or favorable net premium move."""
+        return self._configure_premium(name, PremiumProtection.configure(stoploss, target, unit))
+
+    def clear_combined_premium_protection(self, name):
+        return self._configure_premium(name, None)
+
+    def _configure_premium(self, name, policy):
+        with self._lock:
+            record = self._registration(name)
+            _require_inactive(record)
+            basket = record.execution
+            if not isinstance(basket, BasketExecution) or basket.active:
+                raise ValidationError("Bind a flat PAPER option basket before configuring premium exits.")
+            if basket.premium_protection != policy:
+                execution = replace(basket, premium_protection=policy)
+                self._strategies[_key(name)] = replace(record, execution=execution, revision=record.revision + 1)
+                self._checkpoint()
+            return policy.snapshot() if policy else None
+
+    def get_combined_premium_protection(self, name):
+        """Return a detached snapshot of the configured distances and active premium levels."""
+        with self._lock:
+            policy = getattr(self._registration(name).execution, "premium_protection", None)
+            return policy.snapshot() if policy else None
 
     def set_auto_protection(self, name, *, stoploss=None, target=None, trail_amount=None, step=None):
         """Configure local exits in points per unit, or gross INR for a PAPER basket."""

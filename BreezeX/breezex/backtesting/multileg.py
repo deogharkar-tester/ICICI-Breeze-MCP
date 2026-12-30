@@ -1,6 +1,7 @@
 """Synchronized, whole-basket market orders for one options expiry."""
 from collections.abc import Mapping
 from dataclasses import asdict
+from datetime import date
 from decimal import Decimal
 
 from ..charges import _amount
@@ -136,10 +137,54 @@ def _run(frame, legs, capital, stop, target):
 
 
 class MultiLegOptions:
+    def run_option_strategy_backtest(self, plan, candles, *, lot_size, expiry=None, margins=None,
+                                     timeframe=1, signal_data=None, warmup_bars=0, strict=True,
+                                     stop_loss=None, target=None, lots_multiplier=1):
+        """Replay fixed option contracts using historical leg premiums, never live selectors."""
+        from ..option_selection import PERIODS
+        from ..option_strategy import OptionStrategy
+        if not isinstance(plan, OptionStrategy) or plan.stock_entry is not None or len(plan.legs) < 2:
+            raise ValidationError("Supply a strategy with at least two option legs and no stock holding.")
+        multiplier = _units(lots_multiplier, "lots_multiplier")
+        selectors = {leg.expiry for leg in plan.legs}
+        if len(selectors) != 1:
+            raise ValidationError("Historical baskets require one shared expiry.")
+        selector = selectors.pop()
+        if isinstance(expiry, date):
+            expiry = expiry.isoformat()
+        if isinstance(selector, str) and selector not in PERIODS:
+            if expiry is not None and expiry != selector:
+                raise ValidationError("Historical expiry conflicts with the strategy date.")
+            expiry = selector
+        if expiry is None:
+            raise ValidationError("Supply the actual historical expiry as YYYY-MM-DD.")
+        names = {leg.name for leg in plan.legs}
+        if not isinstance(candles, Mapping) or set(candles) != names:
+            raise ValidationError("Supply one historical candle frame per named leg.")
+        margins = {} if margins is None else margins
+        if not isinstance(margins, Mapping) or not set(margins) <= names:
+            raise ValidationError("Supply margin per lot keyed by leg name.")
+        legs = {}
+        for leg in plan.legs:
+            if isinstance(leg.strike, str):
+                raise ValidationError("Use fixed historical strikes selected before replay.")
+            legs[leg.name] = dict(data=candles[leg.name], instrument=leg.instrument, strike=leg.strike,
+                                  direction=leg.direction, lots=leg.lots * multiplier,
+                                  margin_per_lot=margins.get(leg.name))
+        result = self.run_multileg_backtest(legs, symbol=plan.symbol, expiry=expiry, lot_size=lot_size,
+            timeframe=timeframe, is_index=plan.config.exchange == "INDEX", signal_data=signal_data,
+            warmup_bars=warmup_bars, strict=strict, stop_loss=stop_loss, target=target, net_premium=True)
+        result.attrs["option_strategy"] = plan.to_dict()
+        result.attrs["lots_multiplier"] = multiplier
+        return result
+
     def run_multileg_backtest(self, legs, *, symbol, expiry, lot_size, timeframe=1, is_index=False,
-                              signal_data=None, warmup_bars=0, strict=True, stop_loss=None, target=None):
+                              signal_data=None, warmup_bars=0, strict=True, stop_loss=None, target=None,
+                              net_premium=False):
         """Run a same-expiry basket. Stop and target use open basket gross INR at close."""
         from .engine import BacktestEngine
+        if type(net_premium) is not bool:
+            raise ValidationError("net_premium must be boolean.")
         if not isinstance(legs, Mapping) or len(legs) < 2:
             raise ValidationError("Supply at least two named option legs.")
         stop = None if stop_loss is None else _amount(stop_loss, "stop_loss", positive=True)
@@ -187,5 +232,13 @@ class MultiLegOptions:
                        rules=ExitRules(), atr=None, schedules=schedules, session_rules=session)
             leg.units = lots * contract.lot_size
             replays[name] = leg
+        if net_premium:
+            if "net_premium" in source._data:
+                raise ValidationError("net_premium conflicts with a source column.")
+            # Signed premium points for the full lot ratio, before lot size and charges.
+            source._data["net_premium"] = sum(
+                source._data[name + "_close"].map(lambda v: Decimal(str(v)))
+                * (leg._direction * (leg.units // leg._contract.lot_size))
+                for name, leg in replays.items()).astype(float)
         source._strategy = strategy
         return _run(source.run_backtest(), replays, config.initial_capital, stop, target)

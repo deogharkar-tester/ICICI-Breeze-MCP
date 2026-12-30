@@ -43,7 +43,7 @@ def _inventory(book, day, owners, key):
         if key is not None:
             if symbol not in positions and owners.get(row["order_id"]) != key:
                 continue
-            if row["event"] in ("ADD", "REVERSE") and today:
+            if row["event"] in ("ADD", "REVERSE") and today and owners.get(row["order_id"]) != key:
                 raise ValidationError("POSITION_CHANGED")
         if today:
             if symbol in positions and positions[symbol][2] != day:

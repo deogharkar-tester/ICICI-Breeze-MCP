@@ -1,93 +1,2589 @@
-# BreezeX
+# BreezeX Python Library
 
-BreezeX is a Python library for trading and backtesting with the ICICI Direct Breeze API.
-Use it to fetch market data, analyse options, test strategies on historical candles,
-and manage orders and positions.
+BreezeX connects Python to the ICICI Direct Breeze API. You can fetch prices, analyse options, test a trading idea on past prices and track your orders. BreezeX is an independent project.
 
-BreezeX is an independent project. **Order execution defaults to PAPER mode.**
-Switching to LIVE allows real orders and position exits. Review
-[ICICI Direct's restrictions on third-party trading integrations](https://www.icicidirect.com/faqs/fno/how-can-i-use-a-third-party-platform-to-trade-via-breeze-api)
-before connecting your account. Keep your API secret and session token private.
+**First time writing a strategy?** [Start with ten invented prices](#quick-start). You can run the entire exercise without an API key, a broker account or money.
+
+[Installation](#installation) · [Authentication](#breeze-api-authentication) · [Method examples](#key-functionalities) · [Build a strategy](#quick-start) · [Troubleshooting](#quick-fixes)
 
 ## Features
 
-- **Market data** — Fetch live prices, historical candles, market depth and streaming ticks.
-- **Options analytics** — Explore option chains, select ATM, ITM and OTM strikes, and calculate implied volatility and Greeks.
-- **Technical indicators** — Build signals with moving averages, RSI, MACD, Supertrend and other indicators.
-- **Order management** — Place, modify, cancel and track orders. Manage stop-loss, target and trailing exits.
-- **Portfolio and risk** — Track holdings, positions, funds and P&L. Set daily loss and trade limits.
-- **Backtesting** — Replay historical candles, simulate costs and compare strategies across a portfolio.
+| I want to… | Start here | What I need |
+| --- | --- | --- |
+| Try a different signal | [Moving averages](#moving-averages) · [RSI and MACD](#momentum-indicators) · [Combine rules](#strategy-signals) | Candle data |
+| Limit a simulated loss | [Stops and targets](#simulated-stop-loss-target-and-trailing-exits) · [Position size](#backtest-position-sizing-and-capital) | Offline backtest |
+| Understand my results | [Trade reports](#trade-logs-and-detailed-backtest-reports) · [Charts](#equity-curve-drawdown-charts-and-backtest-visualization) | Executed backtest |
+| Check a price | [Connect my account](#authentication) · [Read a quote](#fetch-live-market-prices) | Breeze credentials |
+| Explore derivatives | [Find a contract](#futures-and-options-symbols) · [Expiry](#automatic-expiry-detection) · [Lot size](#nfo-lot-sizes) | Instrument data |
+| Plan an options strategy | [Create an options draft](#options-strategy-configuration) · [Combine legs](#multi-leg-strategy-builder) · [Select contracts](#automatic-strike-and-expiry-selection) · [Select by premium](#premium-based-strike-selection) · [Select by Delta](#delta-based-strike-selection) · [Estimate capital](#strategy-margin-and-capital-estimation) · [Expiry payoff](#maximum-profit-maximum-loss-and-breakeven) · [Interactive chart](#interactive-strategy-payoff-charts) | BreezeX 0.12.0, no credentials |
+| Rebalance option Delta with futures | [Automatic Delta hedging](#automatic-delta-hedging) | BreezeX 0.12.0 |
+| Compare option targets, stops and quantities | [Options strategy optimization](#options-strategy-optimization) | BreezeX 0.12.0 |
+| Test an options plan on past prices | [Options strategy backtesting](#options-strategy-backtesting) | BreezeX 0.12.0 |
+| Adjust selected strikes and control re-entry | [Rule-based adjustments and re-entry](#rule-based-adjustments-and-re-entry) | BreezeX 0.12.0 |
+| Move strikes or renew expiring options | [Automatic strike rolling and expiry rollover](#automatic-strike-rolling-and-expiry-rollover) | BreezeX 0.12.0 |
+| Protect individual option legs | [Individual leg stops and targets](#individual-leg-stops-and-targets) | BreezeX 0.12.0 |
+| Exit on a combined premium move | [Combined premium stops and targets](#combined-premium-stops-and-targets) | BreezeX 0.12.0 |
+| Control paper basket fill order | [Execution sequencing and partial fills](#execution-sequencing-and-partial-fills) | BreezeX 0.12.0 |
+| Test price, time and IV changes | [Scenario analysis and expiry simulation](#scenario-analysis-and-expiry-simulation) | BreezeX 0.12.0 |
+| Track combined premium and synthetic futures | [Premium monitoring](#premium-monitoring) | BreezeX 0.12.0 |
+| Compare option prices and open interest | [Open interest buildup](#open-interest-buildup) | BreezeX 0.12.0 |
+| Compare IV across strikes and expiries | [Volatility skew and IV term structure](#volatility-skew-and-iv-term-structure) | BreezeX 0.12.0 |
+| Compare current IV with its history | [IV rank and IV percentile](#iv-rank-and-iv-percentile) | BreezeX 0.12.0 |
+| Estimate the chance of a profit at expiry | [Probability of profit](#probability-of-profit) | BreezeX 0.12.0 |
+| Measure the sensitivity of a whole strategy | [Combined strategy Greeks](#combined-strategy-greeks) | BreezeX 0.12.0 |
+| Build your own option basket | [Custom strategies](#custom-strategies) | BreezeX 0.12.0 |
+| Combine a call and a put for futures exposure | [Synthetic futures](#synthetic-futures) | BreezeX 0.12.0 |
+| Plan options against shares | [Covered calls and protective puts](#covered-calls-and-protective-puts) | BreezeX 0.12.0 |
+| Trade unequal option quantities | [Ratio spreads and backspreads](#ratio-spreads-and-backspreads) | BreezeX 0.12.0 |
+| Combine two expiries | [Calendar and diagonal spreads](#calendar-and-diagonal-spreads) | BreezeX 0.12.0 |
+| Build a credit spread | [Bull put and bear call spreads](#bull-put-and-bear-call-spreads) | BreezeX 0.12.0 |
+| Build a debit spread | [Bull call and bear put spreads](#bull-call-and-bear-put-spreads) | BreezeX 0.12.0 |
+| Build a four-leg spread | [Iron condor](#iron-condor) · [Iron butterfly](#iron-butterfly) | BreezeX 0.12.0 |
+| Compare paired options | [Straddles](#long-and-short-straddles) · [Strangles](#long-and-short-strangles) | BreezeX 0.12.0 |
+| Automate a practice strategy | [Set signal rules](#real-time-indicator-signals) · [PAPER orders](#automatic-paper-entries-and-exits) · [Risk limits](#portfolio-and-strategy-risk-limits) | BreezeX 0.11.0 and a data feed |
+| Monitor automation | [Journal](#strategy-logs-and-execution-journal) · [Alerts](#strategy-alerts-and-notifications) · [Dashboard](#strategy-monitoring-dashboard-and-runtime-statistics) | BreezeX 0.11.0 |
+| Review my account | [Holdings](#holdings-management) · [Funds](#funds-and-available-balance) · [Positions](#advanced-position-management) | Breeze credentials |
 
-## What's new in 0.10.0
+## What's new?
 
-The new `BacktestEngine` runs offline with your own candles. Test intraday,
-positional and multi-leg options strategies, then inspect the trades and equity curve.
+**Version 0.12.0** adds options strategy planning, payoff and Greeks analysis, PAPER basket management, historical simulation and optimization. The source archive includes all 34 offline examples and the validation suite. Run the examples from the extracted BreezeX folder with `python3 checks/check_phase11.py` after installing the checkout. See the [Phase 11 validation guide](docs/VALIDATION_PHASE11.md) for the test commands and expected results.
 
-- [Build a strategy](#backtest-strategy-definition-and-execution) and [simulate orders](#simulated-order-execution).
-- [Compare parameters](#strategy-parameter-optimization-and-grid-search) and [test on unseen data](#walk-forward-optimization-and-out-of-sample-validation).
-- [Export trade reports](#trade-logs-and-detailed-backtest-reports) and [interactive charts](#equity-curve-drawdown-charts-and-backtest-visualization).
+**Version 0.11.0** introduced [strategy automation](#strategy-automation). Use `StrategyEngine` to schedule strategies, monitor signals, simulate orders, set risk limits and recover saved state. Follow trades through the [journal](#strategy-logs-and-execution-journal), [alerts](#strategy-alerts-and-notifications) and [dashboard](#strategy-monitoring-dashboard-and-runtime-statistics).
+
+**Version 0.10.0** introduced offline backtesting. Replay [intraday and positional strategies](#intraday-and-positional-backtesting), test [multi-leg options](#multi-leg-options-backtesting) and [compare strategies](#multi-strategy-comparison-and-portfolio-backtesting).
 
 ## Installation
 
-Use Python 3.11 or newer. From the BreezeX source directory, create a virtual
-environment and install the library with WebSocket support.
+Use Python 3.11 or newer. On macOS or Linux, open Terminal in your working folder and create a virtual environment.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
+```
+
+### Install from PyPI
+
+Once version 0.12.0 is available on PyPI, install the base package for options planning, offline backtesting and strategy automation.
+
+```bash
+python3 -m pip install breezex==0.12.0
+```
+
+For streaming prices and real-time strategy examples, include the WebSocket extra.
+
+```bash
+python3 -m pip install 'breezex[websocket]==0.12.0'
+```
+
+### Install from a local wheel
+
+From the folder containing the downloaded wheel, run
+
+```bash
+python3 -m pip install ./breezex-0.12.0-py3-none-any.whl
+```
+
+The wheel contains the library. Examples that import from `checks` or run `checks/*.py` require the extracted source archive or repository.
+
+### Install from the source folder
+
+Choose this option to edit the library or run the bundled checks. From the BreezeX folder containing `pyproject.toml`, run the following command in your activated environment.
+
+```bash
 python3 -m pip install -e '.[websocket]'
 ```
 
-For REST and offline backtesting only, use `python3 -m pip install -e .`.
-To upgrade an existing editable installation, update the source and repeat
-the install command in your active environment.
+On Windows PowerShell, create the environment with `py -m venv .venv`, activate it with `.\.venv\Scripts\Activate.ps1` and use `python` in place of `python3` below.
+
+Check your installation. If you see `Ready`, continue.
+
+```bash
+python3 -c "from breezex import BacktestEngine, OptionStrategyEngine; print('Ready')"
+```
+
+## Upgrade BreezeX
+
+For a PyPI installation, upgrade to the newest published version in your active environment.
+
+```bash
+python3 -m pip install --upgrade breezex
+```
+
+For an editable installation, update your source checkout and repeat the [source installation](#install-from-the-source-folder).
+
+## Usage
+
+### Breeze API authentication
+
+**No credentials yet?** Go straight to the [offline exercise](#quick-start). The market and account examples below require Breeze credentials.
+
+1. Obtain your API key, API secret and current session token from ICICI Direct.
+2. Configure `BREEZE_API_KEY`, `BREEZE_API_SECRET` and `BREEZE_SESSION_TOKEN` in your environment, or use the [local credentials file](#authentication). Keep secrets out of scripts, screenshots and Git.
+3. Run this once at the top of your script. The following examples reuse `tsl`, your BreezeX client.
+
+```python
+from breezex import BreezeX
+
+tsl = BreezeX()
+print(tsl.get_session_status())  # Makes a read-only broker request
+print(tsl.get_trading_mode())    # PAPER on a new client
+```
+
+An active session returns `{"connected": True, "status": "active"}`. If the session is expired, refresh the token and create a new client.
+
+**PAPER** simulates orders. Market data and some account methods still read from the broker. **LIVE** can place real orders and close positions. Review [ICICI Direct's integration restrictions](https://www.icicidirect.com/faqs/fno/how-can-i-use-a-third-party-platform-to-trade-via-breeze-api) and [order safety](#streaming-and-order-safety) before connecting.
+
+## Key functionalities
+
+[Live prices](#fetch-live-market-prices) · [History](#fetch-historical-data) · [Indicators](#calculate-indicators) · [Options](#analyse-options) · [Orders](#manage-paper-orders) · [Portfolio](#check-your-portfolio) · [Alerts](#receive-strategy-alerts)
+
+Each method shows the arguments used in the example. A **dictionary** lets you look up a value by name. A **DataFrame** is a table with rows and columns. A **Series** is one column of values.
+
+### Fetch live market prices
+
+#### Get the last traded price
+
+Look up the most recent trade price (LTP) for one or more instruments.
+
+**Method**
+
+`tsl.get_ltp_data(names)`
+
+**Arguments**
+
+- `names` — One symbol or a list of symbols.
+
+**Returns**
+
+A dictionary of prices keyed by the names you supplied.
+
+**Sample code**
+
+```python
+prices = tsl.get_ltp_data(names=["NIFTY", "ICICIBANK"])
+print(prices["NIFTY"])
+```
+
+#### Get a quote
+
+Check when the last trade occurred. A successful request can still return an older price.
+
+**Method**
+
+`tsl.get_quote(tradingsymbol)`
+
+**Arguments**
+
+- `tradingsymbol` — Instrument name, such as `NIFTY` or `RELIANCE`.
+
+**Returns**
+
+A dictionary containing the matching broker quote.
+
+**Sample code**
+
+```python
+quote = tsl.get_quote("NIFTY")
+print(quote.get("ltp"), quote.get("ltt"))
+```
+
+#### Get market depth
+
+See the best available buying price (bid) and selling price (ask).
+
+**Method**
+
+`tsl.get_market_depth(tradingsymbol, *, levels=1)`
+
+**Arguments**
+
+- `tradingsymbol` — Instrument name, such as `NIFTY` or `RELIANCE`.
+- `levels` — Use 1 for the best prices. The REST snapshot marks deeper levels as unsupported.
+
+**Returns**
+
+A DataFrame with prices, quantities and the difference between bid and ask.
+
+**Sample code**
+
+```python
+book = tsl.get_market_depth("RELIANCE")
+print(book[["bid", "ask", "spread"]])
+```
+
+### Fetch historical data
+
+#### Get recent candles
+
+Read the open, high, low and close (OHLC) for each time period.
+
+**Method**
+
+`tsl.get_historical_data(tradingsymbol, exchange, timeframe, completed_only=True)`
+
+**Arguments**
+
+- `tradingsymbol` — Instrument name, such as `NIFTY` or `RELIANCE`.
+- `exchange` — Use `INDEX` for NIFTY or `NSE` for a listed share.
+- `timeframe` — Candle duration. Use `'5'` for five minutes or `'DAY'` for daily prices.
+- `completed_only` — Set to `True` to leave out unfinished candles.
+
+**Returns**
+
+A DataFrame of candles. The indicator examples below reuse `bars`.
+
+**Sample code**
+
+```python
+bars = tsl.get_historical_data("NIFTY", "INDEX", "5", completed_only=True)
+print(bars[["timestamp", "open", "high", "low", "close"]].tail())
+```
+
+#### Get candles for a date range
+
+Choose a fixed period for a repeatable backtest.
+
+**Method**
+
+`tsl.get_long_term_historical_data(tradingsymbol, exchange, timeframe, from_date, to_date)`
+
+**Arguments**
+
+- `tradingsymbol` — Instrument name, such as `NIFTY` or `RELIANCE`.
+- `exchange` — Use `INDEX` for NIFTY or `NSE` for a listed share.
+- `timeframe` — Candle duration. Use `'5'` for five minutes or `'DAY'` for daily prices.
+- `from_date` — First date in YYYY-MM-DD format.
+- `to_date` — Last date, inclusive.
+
+**Returns**
+
+A DataFrame of available candles within the selected dates.
+
+**Sample code**
+
+```python
+daily = tsl.get_long_term_historical_data(
+    "NIFTY", "INDEX", "DAY", "2026-01-05", "2026-01-30"
+)
+print(daily.tail())
+```
+
+### Calculate indicators
+
+Run [Get recent candles](#get-recent-candles) first. Both examples calculate values locally.
+
+#### Simple moving average
+
+Find the average closing price over a moving window.
+
+**Method**
+
+`tsl.sma(data, period=20)`
+
+**Arguments**
+
+- `data` — A table of candles with a `close` column.
+- `period` — Number of candles used in the calculation.
+
+**Returns**
+
+A Series aligned with the candles. Early values may be empty until enough prices are available.
+
+**Sample code**
+
+```python
+bars["SMA_20"] = tsl.sma(bars, period=20)
+print(bars[["close", "SMA_20"]].tail())
+```
+
+#### Relative strength index
+
+Measure recent upward and downward price changes on a scale from 0 to 100.
+
+**Method**
+
+`tsl.rsi(data, period=14)`
+
+**Arguments**
+
+- `data` — A table of candles with a `close` column.
+- `period` — Number of candles used in the calculation.
+
+**Returns**
+
+A Series aligned with the candles. Early values may be empty until enough prices are available.
+
+**Sample code**
+
+```python
+bars["RSI_14"] = tsl.rsi(bars, period=14)
+print(bars[["close", "RSI_14"]].tail())
+```
+
+### Analyse options
+
+#### Find expiry dates
+
+Check which option dates are listed before selecting a contract.
+
+**Method**
+
+`tsl.get_expiry_date(Underlying, opt_fut='OPTION')`
+
+**Arguments**
+
+- `Underlying` — Underlying symbol, such as `NIFTY`.
+- `opt_fut` — Use `OPTION` for options.
+
+**Returns**
+
+Listed expiry dates in ascending order.
+
+**Sample code**
+
+```python
+dates = tsl.get_expiry_date("NIFTY")
+print(dates[:3])
+```
+
+#### Get the lot size
+
+Find how many units make up one lot.
+
+**Method**
+
+`tsl.get_lot_size(tradingsymbol)`
+
+**Arguments**
+
+- `tradingsymbol` — An exact contract symbol or an underlying for the nearest options.
+
+**Returns**
+
+The number of units in one listed lot.
+
+**Sample code**
+
+```python
+units = tsl.get_lot_size("NIFTY")
+print("Units in two lots", 2 * units)
+```
+
+#### Get the option chain
+
+Compare call (CE) and put (PE) prices at different strikes.
+
+**Method**
+
+`tsl.get_option_chain(Underlying, exchange, expiry=0, num_strikes=10)`
+
+**Arguments**
+
+- `Underlying` — Underlying symbol, such as `NIFTY`.
+- `exchange` — Use `INDEX` for an index or `NSE` for a stock.
+- `expiry` — Zero selects the nearest listed expiry.
+- `num_strikes` — Number of strikes to include on each side of the nearest strike.
+
+**Returns**
+
+Two values, the nearest strike to the spot price (ATM) and a DataFrame of option quotes.
+
+**Sample code**
+
+```python
+atm, chain = tsl.get_option_chain("NIFTY", "INDEX", expiry=0, num_strikes=5)
+print("Nearest strike", atm)
+print(chain.head())
+```
+
+#### Get the put-call ratio
+
+Compare put and call activity across the selected strikes.
+
+**Method**
+
+`tsl.get_pcr(Underlying, exchange='INDEX', expiry=0, num_strikes=None)`
+
+**Arguments**
+
+- `Underlying` — Underlying symbol, such as `NIFTY`.
+- `exchange` — Use `INDEX` for an index or `NSE` for a stock.
+- `expiry` — Zero selects the nearest listed expiry.
+- `num_strikes` — Number of strikes to include on each side of the nearest strike.
+
+**Returns**
+
+A dictionary containing ratios for open interest (outstanding contracts) and trading volume.
+
+**Sample code**
+
+```python
+ratios = tsl.get_pcr("NIFTY", expiry=0, num_strikes=5)
+print(ratios["oi_pcr"], ratios["volume_pcr"])
+```
+
+#### Get option Greeks
+
+Estimate how option prices respond to changes in price, time and volatility.
+
+**Method**
+
+`tsl.get_greeks_chain(Underlying, exchange='INDEX', expiry=0, num_strikes=None, *, risk_free_rate)`
+
+**Arguments**
+
+- `Underlying` — Underlying symbol, such as `NIFTY`.
+- `exchange` — Use `INDEX` for an index or `NSE` for a stock.
+- `expiry` — Zero selects the nearest listed expiry.
+- `num_strikes` — Number of strikes to include on each side of the nearest strike.
+- `risk_free_rate` — Annual rate as a decimal. The example assumes 6% for illustration.
+
+**Returns**
+
+An option chain DataFrame with calculated sensitivities for calls and puts.
+
+**Sample code**
+
+```python
+greeks = tsl.get_greeks_chain("NIFTY", expiry=0, num_strikes=5, risk_free_rate=0.06)
+print(greeks.head())
+```
+
+### Manage PAPER orders
+
+Run these examples in order with a fresh PAPER client. A buy limit is the most you agree to pay. The example offers ₹1,399 while the simulated price is ₹1,400, so the order stays open.
+
+#### Place a limit order
+
+Create a simulated order and save its ID.
+
+**Method**
+
+`tsl.place_order(tradingsymbol, *, exchange, transaction_type, quantity, order_type, price, paper_price=None)`
+
+**Arguments**
+
+- `tradingsymbol` — Instrument name, such as `NIFTY` or `RELIANCE`.
+- `exchange` — Market segment, here `NSE`.
+- `transaction_type` — Order side, `BUY` or `SELL`.
+- `quantity` — Number of units.
+- `order_type` — Use `LIMIT` for this example.
+- `price` — Limit price in rupees per unit.
+- `paper_price` — Synthetic price used for PAPER matching.
+
+**Returns**
+
+An order ID. Check the status separately to find out whether the order filled.
+
+**Sample code**
+
+```python
+if tsl.get_trading_mode() != "PAPER":
+    raise RuntimeError("Use a new PAPER client for this exercise.")
+
+order_id = tsl.place_order(
+    "RELIANCE", exchange="NSE", transaction_type="BUY", quantity=1,
+    order_type="LIMIT", price=1399, paper_price=1400,
+)
+print(order_id)
+```
+
+#### Check order status
+
+Check the order before changing it.
+
+**Method**
+
+`tsl.get_order_status(order_id)`
+
+**Arguments**
+
+- `order_id` — The ID returned by the placement example, using the same client.
+
+**Returns**
+
+A status string such as `OPEN`, `FILLED` or `CANCELLED`.
+
+**Sample code**
+
+```python
+print(tsl.get_order_status(order_id))  # OPEN
+```
+
+#### Modify an open order
+
+Change the total quantity and keep the original limit price.
+
+**Method**
+
+`tsl.modify_order(order_id, *, quantity=None, paper_price=None)`
+
+**Arguments**
+
+- `order_id` — The ID returned by the placement example, using the same client.
+- `quantity` — New total units, including any previously filled units.
+- `paper_price` — Simulated matching price.
+
+**Returns**
+
+The order ID for the amended PAPER order.
+
+**Sample code**
+
+```python
+tsl.modify_order(order_id, quantity=2, paper_price=1400)
+print(tsl.get_paper_order(order_id)["status"])  # OPEN
+```
+
+#### Cancel an open order
+
+Remove the pending order from the simulator.
+
+**Method**
+
+`tsl.cancel_order(order_id)`
+
+**Arguments**
+
+- `order_id` — The ID returned by the placement example, using the same client.
+
+**Returns**
+
+The cancelled PAPER order ID.
+
+**Sample code**
+
+```python
+tsl.cancel_order(order_id)
+print(tsl.get_order_status(order_id))  # CANCELLED
+```
+
+#### Check the execution price
+
+Find the average price actually paid across fills.
+
+**Method**
+
+`tsl.get_execution_price(order_id)`
+
+**Arguments**
+
+- `order_id` — The ID returned by the placement example, using the same client.
+
+**Returns**
+
+A quantity-weighted price, or `None` if nothing filled.
+
+**Sample code**
+
+```python
+print(tsl.get_execution_price(order_id))  # None for the cancelled example
+```
+
+### Check your portfolio
+
+The examples explicitly select the data source. The two LIVE examples read account information. Keep the output private.
+
+#### Get positions
+
+Check the quantities held by this simulator.
+
+**Method**
+
+`tsl.get_positions(mode='PAPER')`
+
+**Arguments**
+
+- `mode` — Use `PAPER` for this client’s simulation.
+
+**Returns**
+
+A DataFrame of positions. A cancelled, unfilled order creates no position.
+
+**Sample code**
+
+```python
+print(tsl.get_positions(mode="PAPER"))
+```
+
+#### Get the trade book
+
+Review completed simulated trades.
+
+**Method**
+
+`tsl.get_tradebook(mode='PAPER')`
+
+**Arguments**
+
+- `mode` — Use `PAPER` for this client’s simulation.
+
+**Returns**
+
+A DataFrame of fills. Unfilled orders do not appear.
+
+**Sample code**
+
+```python
+print(tsl.get_tradebook(mode="PAPER"))
+```
+
+#### Get holdings
+
+Review shares in your demat account.
+
+**Method**
+
+`tsl.get_holdings(mode='LIVE')`
+
+**Arguments**
+
+- `mode` — Use `LIVE` to read broker account data.
+
+**Returns**
+
+A DataFrame of normalised NSE holdings.
+
+**Sample code**
+
+```python
+print(tsl.get_holdings(mode="LIVE"))
+```
+
+#### Get the bank balance
+
+Read the total bank balance associated with the account.
+
+**Method**
+
+`tsl.get_balance(mode='LIVE')`
+
+**Arguments**
+
+- `mode` — Use `LIVE` to read broker account data.
+
+**Returns**
+
+The bank balance in rupees. See [available funds](#funds-and-available-balance) for unallocated funds.
+
+**Sample code**
+
+```python
+print(tsl.get_balance(mode="LIVE"))
+```
+
+### Receive strategy alerts
+
+#### Subscribe to execution updates
+
+Attach a Python function to a strategy engine before starting your strategy.
+
+**Method**
+
+`bot.subscribe_strategy_alerts(callback, *, events=None, statuses=None)`
+
+**Arguments**
+
+- `callback` — Function that receives one alert dictionary.
+- `events` — Journal event type to watch.
+- `statuses` — One or more outcomes to include.
+
+**Returns**
+
+A subscription ID. The handler receives future events from this engine. Registration alone creates no trades.
+
+**Sample code**
+
+```python
+from breezex import StrategyEngine
+
+bot = StrategyEngine()
+token = bot.subscribe_strategy_alerts(print, events="EXECUTION", statuses=["FILLED", "BLOCKED"])
+# Register and run your strategy on this same engine.
+# When finished, call bot.unsubscribe_strategy_alerts(token).
+```
+
+See [strategy alerts and notifications](#strategy-alerts-and-notifications) for delivery counters and a runnable offline demo.
+
+---
 
 ## Quick start
 
 ### Run an offline backtest
 
-This example uses three synthetic candles. It requires no API credentials.
-The first close triggers a buy at the next open of ₹100. The final close
-exits at ₹103, giving a simulated ₹30 profit on ten units with zero costs.
+**The idea** — Buy when the latest price is above its recent average. Sell when it falls below. What happens if you wait for a longer average?
+
+A **candle** is a summary of prices over a period. Here each candle covers one minute. Its **close** is the last price in that minute. A **simple moving average** (SMA) is the average of the latest closes, including the current one.
+
+| Decision | Rule in plain English | Python condition |
+| --- | --- | --- |
+| Enter | Buy once if the close is above the average and you hold nothing | `("close", ">", average)` |
+| Exit | Sell what you hold if the close is below the average | `("close", "<", average)` |
+| Wait | If the two are equal, keep your current position | Neither rule matches |
+
+**From the project folder**, run the included [practice script](examples/my_first_strategy.py).
+
+```bash
+python3 examples/my_first_strategy.py
+```
+
+**Using the published package?** Copy the entire Python block below into a new file called `my_first_strategy.py`. Save it in your working folder and run `python3 my_first_strategy.py`.
+
+Press **Enter** at each prompt for your first run. The number in brackets is the default.
+
+```text
+Minutes in the average (2-5) [3]:
+Units per trade (1-50) [10]:
+Fee in rupees per order (0-20) [0]:
+```
+
+[Skip the code and read the result](#read-your-first-trade)
 
 ```python
+"""An offline moving-average experiment. All prices are invented."""
+from pathlib import Path
+from tempfile import mkdtemp
+
 import pandas as pd
 from breezex import BacktestEngine
 
-bars = pd.DataFrame({
-    "timestamp": pd.date_range("2026-01-05 09:15", periods=3, freq="min"),
-    "open":  [98, 100, 101],
-    "high":  [99, 102, 104],
-    "low":   [97, 100, 100],
-    "close": [99, 101, 103],
-})
 
-bt = BacktestEngine(initial_capital=100000)
-bt.prepare_backtest_data(bars)
-bt.set_entry_conditions(("close", "==", 99))
-bt.set_trading_session(settle_at_end=True)
-result = bt.run_backtest(execute_orders=True, quantity=10)
-print(result.NET_PNL.iloc[-1])  # 30.00
+def ask(label, default, low, high):
+    while True:
+        answer = input(f"{label} ({low}-{high}) [{default}]: ").strip()
+        if not answer:
+            return default
+        if answer.isdecimal() and len(answer) <= 3 and low <= int(answer) <= high:
+            return int(answer)
+        print(f"Enter a whole number from {low} to {high}.")
+
+
+def run(period, quantity, fee):
+    # Each minute opens where the previous minute closed.
+    closes = [100, 99, 98, 101, 104, 106, 105, 103, 102, 100]
+    bars = pd.DataFrame({
+        "timestamp": pd.date_range("2026-01-05 09:15", periods=len(closes), freq="min"),
+        "open": [100] + closes[:-1],
+        "close": closes,
+    })
+    bars["high"] = bars[["open", "close"]].max(axis=1) + 1
+    bars["low"] = bars[["open", "close"]].min(axis=1) - 1
+
+    # Change these rules to test your own idea.
+    bt = BacktestEngine(initial_capital=10000, brokerage=fee)
+    bt.prepare_backtest_data(bars)
+    average = f"SMA_{period}"
+    bt.register_strategy("Practice", indicators={"sma": [period]})
+    bt.set_entry_conditions(("close", ">", average))
+    bt.set_exit_conditions(("close", "<", average))
+    bt.set_trading_session(settle_at_end=True)
+
+    result = bt.run_backtest(execute_orders=True, quantity=quantity)
+    columns = ["timestamp", "open", "close", average, "SIGNAL", "POSITION_QTY", "NET_PNL"]
+    print(result[columns].round({average: 2}).to_string(index=False))
+    print(f"Final result: ₹{result.NET_PNL.iloc[-1]:.2f}")
+    path = Path(mkdtemp(prefix="breezex-")) / "practice.html"
+    print("Open this chart in your browser:", bt.export_backtest_chart(result, path).as_uri())
+
+
+if __name__ == "__main__":
+    run(ask("Minutes in the average", 3, 2, 5),
+        ask("Units per trade", 10, 1, 50),
+        ask("Fee in rupees per order", 0, 0, 20))
 ```
 
-### Fetch live market prices
+### Read your first trade
 
-After [configuring your credentials](#authentication), run this read-only example.
+The program prints a table, **Final result: ₹20.00** and a local link beginning with `file://`. Paste the link into your browser to see the chart. Each run saves a separate chart in your temporary folder.
+
+| Minute starting at | What you see | What happened |
+| --- | --- | --- |
+| 09:15–09:16 | `NaN` or `<NA>` | The strategy needs three closes before it can calculate an average. |
+| 09:17 | SELL, zero units | The price is below the average. There is nothing to sell. |
+| 09:18 | BUY, zero units | The close is ₹101. The last three closes average (99 + 98 + 101) ÷ 3 = ₹99.33. The buy is queued. |
+| 09:19 | 10 units | The simulator buys at the next opening price of ₹101. More BUY signals do not add units. |
+| 09:22 | SELL, 10 units | The close of ₹103 is below the ₹104.67 average. The exit is queued. |
+| 09:23 | Zero units, ₹20 profit | The simulator sells at the next opening price of ₹103. The gain is (₹103 − ₹101) × 10. |
+
+**Why does BUY appear before the position changes?** `SIGNAL` records the decision at the candle close. `POSITION_QTY` shows units held after simulated orders fill. `NET_PNL` shows net profit or loss. The example also closes any remaining position at the end of the sample.
+
+### Change one thing
+
+Run the same command again. **Predict the result before you look at the last column.** Keep all other settings at their defaults.
+
+| Experiment | Minutes | Units | Fee per order | Expected result |
+| --- | ---: | ---: | ---: | ---: |
+| Start here | 3 | 10 | ₹0 | +₹20 |
+| Buy half as many units | 3 | 5 | ₹0 | +₹10 |
+| Pay a fee on both orders | 3 | 10 | ₹2 | +₹16 |
+| Wait for a longer average | 5 | 10 | ₹0 | −₹10 |
+
+The five-minute average makes the first buy possible later. Find the row where `POSITION_QTY` first becomes 10 and compare its opening price with the earlier run. These invented prices illustrate the mechanics. They cannot tell you which setting will work in the market.
+
+### Build your own rule
+
+Try requiring **both** a close above the average **and** a close above ₹103. In the practice file, replace only the `bt.set_entry_conditions(...)` line with this block. Keep the indentation inside `run()`.
 
 ```python
-from breezex import BreezeX
-
-client = BreezeX()
-print(client.get_ltp_data(names=["NIFTY", "ICICIBANK"]))
+    bt.set_entry_conditions([
+        ("close", ">", average),
+        ("close", ">", 103),
+    ])
 ```
 
-For historical candles and option chains, see [Market data](#market-data).
-For a longer read-only demo, run `python3 examples/example.py`.
+Run again with the defaults. Your first purchase moves from ₹101 to ₹104. The same exit at ₹103 now gives a ₹10 loss. Change `103` and see whether the strategy still enters.
 
-## In development • Strategy automation
+**Ready for your own data?** Replace the sample price setup from `closes = ...` through `bars["low"] = ...` with the line below. Keep the rest of the script. Use a CSV file containing one instrument, one row per minute, in time order.
 
-Phase 10, Points 1–25 add configuration, registration, lifecycle controls,
-market-hour checks, scheduling, signal confirmation, watchlist scans, multi-timeframe rules, candle or tick signal callbacks and optional PAPER execution with protective exits, dynamic sizing, re-entry limits, single-leg F&O routing, multi-leg options, concurrent strategy polling and portfolio and strategy risk controls, explicit single-instrument LIVE bindings, optional SQLite crash recovery, broker reconciliation after reconnects, a strategy execution journal, alerts and a monitoring dashboard in the source checkout and editable install. The packaged 0.10.0 release predates this feature.
+```python
+    bars = pd.read_csv("candles.csv", parse_dates=["timestamp"])
+```
+
+Required headings and an example row follow. Include enough rows for the average and a later fill. Until you change the script, the period prompt still counts one-minute candles.
+
+```csv
+timestamp,open,high,low,close
+2026-01-05 09:15:00,100,101,99,100
+```
+
+Next, [check candle quality](#historical-data-for-backtesting), [include costs](#backtest-charges-and-slippage) and [test on dates you did not use to design the rules](#walk-forward-optimization-and-out-of-sample-validation).
+
+## Quick fixes
+
+| What went wrong? | What to try |
+| --- | --- |
+| `zsh: command not found: python` | Use `python3 --version` and run the file with `python3`. |
+| `No module named 'breezex'` | Activate the same environment used for installation. Check `python3 -m pip show breezex`. |
+| Python cannot open the example | Run the command from the folder containing `examples`, or use the standalone file instructions above. |
+| `cannot import name 'StrategyEngine'` | Check `python3 -m pip show breezex` and [install version 0.12.0](#installation) in the same environment. |
+| No orders appear | Check for enough candles, a BUY while flat and another candle where the order can fill. |
+
+## Options strategy configuration
+
+**Phase 11, Point 1 · BreezeX 0.12.0.** Install [BreezeX 0.12.0](#installation) to create an options plan.
+
+An options draft records which market, expiry and number of lots you intend to use. For example, you can plan one lot of NIFTY options and two lots of a stock option without signing in. A lot is a group of units. The number of units depends on the listed contract.
+
+### Create an options draft
+
+**Method**
+
+`engine.build_strategy(name, symbol, **overrides)`
+
+**Arguments**
+
+- `name` — A label for your idea.
+- `symbol` — The underlying index or stock, such as `NIFTY` or `RELIANCE`.
+- `overrides` — Any settings below that should change for this draft only.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `exchange` | `"INDEX"` | Use `"NSE"` for a stock underlying. |
+| `expiry` | `0` | Zero means the nearest listed expiry and one means the next. Use a date object, YYYY-MM-DD string or [named period](#automatic-strike-and-expiry-selection) to specify a date or period. |
+| `lots` | `1` | Positive whole number of lots. |
+| `mode` | `"PAPER"` | The only accepted mode. Creating a draft places no orders. |
+| `max_age_seconds` | `5` | Planned quote age limit in seconds. |
+| `risk_free_rate` | `None` | Optional annual decimal rate for later analytics. |
+| `dividend_yield` | `0.0` | Annual decimal dividend yield. |
+
+**Returns**
+
+An immutable `OptionStrategy` with a name, symbol and an `OptionStrategyConfig` snapshot. Use `to_dict()` for a separate JSON-compatible copy.
+
+**Sample code**
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(lots=1, expiry=0)
+index = engine.build_strategy("Index practice", "NIFTY")
+
+engine.configure_strategy(lots=2)
+stock = engine.build_strategy("Stock practice", "RELIANCE", exchange="NSE", expiry=1)
+
+print(index.config.lots)                    # 1
+print(stock.config.lots)                    # 2
+print(engine.get_strategy_config()["expiry"])  # 0
+print(engine.reset_strategy_config()["lots"])  # 1
+```
+
+Changing defaults affects future drafts only. If any setting is invalid, the whole update fails. Reset restores the settings you passed to the constructor.
+
+This step validates the configuration locally. It does not check listings, resolve expiries, fetch quotes, calculate Greeks or start execution. Run `python3 checks/check_option_strategy_config.py` for the offline demonstration.
+
+## Multi-leg strategy builder
+
+**Phase 11, Point 2 · BreezeX 0.12.0.** A leg is one part of a strategy. For example, a call spread combines a call you plan to buy with a call you plan to sell at a different strike. You can prepare the plan offline without credentials.
+
+**Method**
+
+`engine.build_multileg_strategy(name, symbol, *, legs, **overrides)`
+
+**Arguments**
+
+Use one underlying symbol and at least two named legs. Each name must be a unique Python identifier such as `lower` or `upper`. Names are compared without regard to case. The [strategy settings](#options-strategy-configuration) supply defaults.
+
+| Leg setting | Meaning |
+| --- | --- |
+| `instrument` | `CE` or `CALL` for a call, `PE` or `PUT` for a put |
+| `direction` | `LONG` for a planned purchase or `SHORT` for a planned sale |
+| `strike` | A positive fixed strike or a selector. `ATM` means at the money and is the default. `ITM` means in the money and `OTM` means out of the money. |
+| `delta` | [Target Delta](#delta-based-strike-selection). Leave out `strike` or use `"DELTA"`. |
+| `premium` | [Target option price per unit](#premium-based-strike-selection). Leave out `strike` or use `"PREMIUM"`. |
+| `steps` | Number of listed strike intervals for ITM or OTM, default 1 |
+| `lots` | Positive whole lots for this leg. Overrides the draft quantity directly. |
+| `expiry` | Optional expiry index or date for this leg. Defaults to the draft expiry. |
+
+**Returns**
+
+An immutable `OptionStrategy` containing ordered `OptionLeg` records. The builder checks the instructions locally. Use [contract selection](#automatic-strike-and-expiry-selection) to check the listings.
+
+**Sample code**
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(expiry=0, lots=1)
+spread = engine.build_multileg_strategy("Practice", "NIFTY", legs={
+    "lower": {"instrument": "CE", "direction": "LONG", "strike": "ATM"},
+    "upper": {"instrument": "CE", "direction": "SHORT", "strike": "OTM", "steps": 1},
+})
+
+wider = spread.update_leg("upper", steps=2)
+print(spread.get_legs()["upper"]["steps"])  # 1
+print(wider.get_legs()["upper"]["steps"])   # 2
+```
+
+**Try building one leg at a time.** Each edit returns a new draft. Keep the return value to use the change.
+
+```python
+draft = engine.build_strategy("Fixed strikes", "NIFTY")
+draft = draft.add_leg("lower", instrument="CE", direction="LONG", strike=25000)
+draft = draft.add_leg("upper", instrument="CE", direction="SHORT", strike=25100)
+print(draft.to_dict())
+single = draft.remove_leg("upper")
+```
+
+Fixed strikes are illustrative. JSON exports use strings for fixed strikes to preserve decimal precision. The builder rejects identical contract selectors, even with opposite directions. Different selectors can still resolve to the same contract when prices change.
+
+**Preview with PAPER automation**
+
+`spread.to_automation_kwargs()` returns the `legs` and `expiry` arguments for [multi-leg PAPER automation](#multi-leg-options-automation). Use an existing inactive strategy with the same underlying and exchange, configured signal rules and a fresh instrument master. The export does not transfer the symbol, quote age or analytics settings.
+
+```python
+# bot is a StrategyEngine with a NIFTY strategy called "trend".
+# client is a BreezeX client in PAPER mode.
+bot.set_multileg_execution("trend", client, **spread.to_automation_kwargs())
+print(bot.preview_multileg_contracts("trend", spot_price=25000))
+```
+
+The preview places no orders. Mixed expiries are supported for planning only. Export requires at least two legs and one shared expiry selector. Pin named calendar periods before exporting.
+
+Run `python3 checks/check_option_strategy_builder.py` from the BreezeX folder to try the offline example.
+
+## Automatic strike and expiry selection
+
+**Phase 11, Point 3 · BreezeX 0.12.0.** Use a PAPER client with a fresh local instrument master. Selection reads the listed contracts and places no orders.
+
+**Methods**
+
+| Method | Returns |
+| --- | --- |
+| `draft.resolve_expiry(client, expiry=None)` | An ISO date for the draft default or the supplied selector. Works even before adding legs. |
+| `draft.resolve_legs(client, spot_price=None)` | One dictionary per leg with trading symbol, expiry, strike, side, direction, lots, lot size, signed units, tick size and spot price |
+| `draft.pin_contracts(client, spot_price=None)` | A new draft with each leg fixed to its selected date and strike. The original draft and configuration defaults stay unchanged. |
+
+**Expiry selectors**
+
+| Selector | Selection rule |
+| --- | --- |
+| `0` or `"NEAREST"` | First active listed expiry |
+| `1` or `"NEXT"` | Second active listed expiry. Higher indices continue in date order. |
+| `"CURRENT_WEEK"`, `"NEXT_WEEK"` | First active expiry in the requested Monday–Sunday calendar week, including a monthly expiry if it falls that week |
+| `"CURRENT_MONTH"`, `"NEXT_MONTH"` | Expiry in that calendar month confirmed by a listed future on the same underlying |
+| ISO date or Python `date` | That exact active listed date |
+
+Dates use Indian market time. An expiry drops out at its scheduled session close. If the requested period has no qualifying date, selection raises `InvalidExpiryError`. Use `"NEAREST"` when you want to roll forward automatically.
+
+**Strike selection**
+
+ATM selects the listed strike nearest to spot for that expiry and option side. Ties go to the lower strike. Steps count listed strikes, so gaps in the ladder are allowed. For a call, OTM moves up and ITM moves down. For a put, the directions reverse. A numeric strike must match an exact listing.
+
+**Sample code**
+
+```python
+from breezex import OptionStrategyEngine
+
+# client is an existing BreezeX PAPER client with a fresh instrument master.
+engine = OptionStrategyEngine(expiry="NEAREST")
+draft = engine.build_multileg_strategy("Call spread", "NIFTY", legs={
+    "lower": dict(instrument="CE", direction="LONG", strike="ATM"),
+    "upper": dict(instrument="CE", direction="SHORT", strike="OTM", steps=1),
+})
+
+print(draft.resolve_expiry(client))
+rows = draft.resolve_legs(client, spot_price=25000)
+for name, row in rows.items():
+    print(name, row["symbol"], row["units"])
+
+fixed = draft.pin_contracts(client, spot_price=25000)
+print(fixed.to_automation_kwargs())
+```
+
+The spot price is illustrative. With listed strikes of 24,950, 25,000 and 25,050, this selects 25,000 for the long call and 25,050 for the short call. Positive units indicate a long leg and negative units indicate a short leg.
+
+Omit `spot_price` to use one cached underlying tick for all relative strikes. Subscribe to the underlying first. The quote must meet the configured `max_age_seconds`. Fixed strikes need no quote. Each call selects independently, so pin once if you need to keep a selection as prices change. Missing strikes, insufficient steps or duplicate resolved contracts reject the basket.
+
+Run `python3 checks/check_option_strategy_selection.py` to reproduce the example with synthetic instruments and no login.
+
+## Premium-based strike selection
+
+**Phase 11, Point 4 · BreezeX 0.12.0.** Suppose you want a call trading near ₹100, regardless of its distance from the index. BreezeX can search priced contracts for that underlying, expiry and option side.
+
+**Methods**
+
+- `draft.get_premium_candidates(client)` lists each premium leg’s eligible symbols in ascending strike order. It reads the local instrument master without fetching quotes.
+- `draft.resolve_legs(client, premiums=prices)` returns the selected contracts and their observed premiums.
+- `draft.pin_contracts(client, premiums=prices)` returns a new draft with fixed strikes and dates for [PAPER automation](#multi-leg-strategy-builder). Pin premium legs before calling `to_automation_kwargs()`.
+
+**Arguments**
+
+| Leg setting | Meaning |
+| --- | --- |
+| `premium` | Positive target in rupees per unit, independent of lot size |
+| `premium_rule="NEAREST"` | Smallest absolute difference from the target, the default |
+| `premium_rule="AT_MOST"` | Highest available premium at or below the target |
+| `premium_rule="AT_LEAST"` | Lowest available premium at or above the target |
+| `tolerance` | Optional maximum absolute difference in rupees, inclusive. Zero requires an exact match. |
+
+**Sample code**
+
+Use an existing PAPER client with a fresh instrument master. This exercise assigns invented prices to the first three listed calls. It requires at least three strikes.
+
+```python
+from breezex import OptionStrategyEngine
+
+draft = OptionStrategyEngine().build_strategy("Practice", "NIFTY")
+draft = draft.add_leg("call", instrument="CE", direction="LONG", premium=100)
+symbols = draft.get_premium_candidates(client)["call"]
+prices = dict(zip(symbols[:3], [130, 102, 95], strict=True))
+
+nearest = draft.resolve_legs(client, premiums=prices)["call"]
+print(nearest["symbol"], nearest["premium"])  # ₹102
+
+capped = draft.update_leg("call", premium_rule="AT_MOST", tolerance=5)
+choice = capped.resolve_legs(client, premiums=prices)["call"]
+print(choice["symbol"], choice["premium"])  # ₹95
+```
+
+**Returns**
+
+Each premium leg includes `premium`, `target_premium`, `premium_difference` (absolute), `premium_rule` and `eligible_count` alongside the [contract details](#automatic-strike-and-expiry-selection). Equal differences favour the lower strike. In this example, reducing the cap’s tolerance to ₹4 would leave no eligible price and raise `ValidationError`.
+
+**Using streaming prices**
+
+Omit `premiums` to use cached last traded prices for subscribed option symbols. BreezeX reads them in one batch and skips missing, stale, future-dated or invalid ticks. Only contracts with usable prices compete. A supplied dictionary uses exact trading symbols and positive prices, bypasses the cache and has no timestamp checks. Missing prices are never filled from another source.
+
+Premium-only plans need no underlying spot price. Mixed plans with ATM, ITM or OTM legs still need a spot price or fresh underlying tick. A premium target selects a contract. It does not set an order limit or guarantee a fill.
+
+Run `python3 checks/check_option_strategy_premium.py` from the source folder for a fully offline demonstration.
+
+## Delta-based strike selection
+
+**Phase 11, Point 5 · BreezeX 0.12.0.** Choose an option by how sensitive its price is to a small change in the underlying. For example, a call with Delta 0.30 has an estimated ₹0.30 price increase per unit for a ₹1 rise in the underlying, with other inputs held constant.
+
+**Methods**
+
+- `draft.get_delta_candidates(client)` lists trading symbols by leg in ascending strike order.
+- `draft.resolve_legs(client, deltas=values)` selects the closest eligible contract per leg.
+- `draft.pin_contracts(client, deltas=values)` returns a new draft with fixed strikes and dates. Pin the selection before exporting to same-expiry PAPER automation.
+
+**Arguments**
+
+| Setting | Meaning |
+| --- | --- |
+| `delta` | Target magnitude strictly between 0 and 1. For puts, both `0.30` and `-0.30` mean a target of −0.30. |
+| `tolerance` | Optional maximum absolute Delta difference. For a call target of 0.30, a tolerance of 0.05 accepts 0.25 through 0.35 inclusive. Zero requires an exact match. |
+| `deltas` | Optional dictionary keyed by exact trading symbol. Supply signed per-unit values, positive for calls and negative for puts. LONG and SHORT affect position units, not the option Delta used for selection. |
+
+**Sample code**
+
+Use a PAPER client with a fresh instrument master. The example assigns illustrative Deltas to three listed puts. You can reproduce it without credentials by running the offline check below.
+
+```python
+from breezex import OptionStrategyEngine
+
+draft = OptionStrategyEngine().build_strategy("Practice", "NIFTY")
+draft = draft.add_leg("put", instrument="PE", direction="SHORT",
+                      delta=0.30, tolerance=0.05)
+names = draft.get_delta_candidates(client)["put"]
+values = dict(zip(names[:3], [-0.28, -0.50, -0.68], strict=True))
+
+row = draft.resolve_legs(client, deltas=values)["put"]
+print(row["symbol"], row["delta"], row["delta_difference"])  # −0.28, gap 0.02
+```
+
+**Returns**
+
+Each selected leg includes `delta`, `target_delta`, `delta_difference`, `eligible_count` and `delta_source` beside the [contract details](#automatic-strike-and-expiry-selection). Equal differences favour the lower strike. Missing symbols and `None` values are skipped. Supplied Deltas have no timestamp check. Without a tolerance, the closest value may be far from your target.
+
+**Calculate Delta from option prices**
+
+Omit `deltas` to use the existing Greeks calculator. Configure an annual `risk_free_rate` explicitly. The rate and prices here are invented for practice.
+
+```python
+engine = OptionStrategyEngine(risk_free_rate=0.06, dividend_yield=0.01)
+plan = engine.build_strategy("Calculated", "NIFTY")
+plan = plan.add_leg("call", instrument="CE", direction="LONG", delta=0.30)
+calls = plan.get_delta_candidates(client)["call"]
+prices = dict(zip(calls[:3], [130, 102, 75], strict=True))
+print(plan.resolve_legs(client, spot_price=25000, premiums=prices)["call"])
+```
+
+For streaming data, subscribe to the underlying and candidate options, then call `plan.resolve_legs(client)`. BreezeX uses cached prices subject to `max_age_seconds` and skips contracts whose premiums cannot produce an implied volatility. An explicit price or Delta mapping never falls back to cached values. If any leg lacks an eligible contract, the entire preview fails.
+
+Run `python3 checks/check_option_strategy_delta.py` for a synthetic two-leg example.
+
+## Strategy margin and capital estimation
+
+**Phase 11, Point 6 · BreezeX 0.12.0.** Estimate the cash and margin needed to open an options plan before placing any orders. Use a PAPER client with a fresh local instrument master.
+
+**Methods**
+
+- `plan.get_margin(client, ...)` returns the unbuffered sum of long premiums and standalone short margins in rupees.
+- `plan.estimate_capital(client, ...)` returns a breakdown by leg, a buffer and an optional budget comparison.
+
+**Arguments**
+
+| Input | How to use it |
+| --- | --- |
+| `premiums` | Map exact trading symbols to positive prices per unit, aligned with the listed tick size. Omit to use fresh cached option ticks. Every selected leg needs a price. |
+| `margin_per_lot` | Supply one positive INR amount per lot for each short leg, keyed by leg name. Omit for long-only plans. |
+| `spot_price`, `deltas` | Optional inputs for [strike selection](#automatic-strike-and-expiry-selection) and [Delta selection](#delta-based-strike-selection). |
+| `use_broker` | Defaults to `False`. Set to `True` instead of supplying `margin_per_lot` to request a broker estimate for each short leg. |
+| `buffer_percent` | Extra percentage of base capital, rounded up to the next paise when necessary. Defaults to zero. Only for `estimate_capital()`. |
+| `available_capital` | Optional budget in rupees for `estimate_capital()`. No account balance is fetched. |
+
+**Sample code**
+
+The following spread uses invented prices and margin assumptions. The offline check supplies a synthetic instrument master with 65 units per lot. Your listed contracts may differ.
+
+```python
+from breezex import OptionStrategyEngine
+
+# client is an existing BreezeX PAPER client.
+draft = OptionStrategyEngine().build_multileg_strategy("Practice", "NIFTY", legs={
+    "lower": dict(instrument="CE", direction="LONG", strike="ATM"),
+    "upper": dict(instrument="CE", direction="SHORT", strike="OTM"),
+})
+plan = draft.pin_contracts(client, spot_price=25000)
+legs = plan.resolve_legs(client)
+prices = {legs["lower"]["symbol"]: 100, legs["upper"]["symbol"]: 70}
+
+report = plan.estimate_capital(
+    client, premiums=prices, margin_per_lot={"upper": 12000},
+    buffer_percent=10, available_capital=20000,
+)
+print(report["capital_required"], report["shortfall"])
+print(report["legs"]["upper"]["short_margin"])
+```
+
+**Read the result**
+
+| Item | Calculation | Amount |
+| --- | --- | ---: |
+| Long premium paid | ₹100 × 65 units | ₹6,500 |
+| Short margin | ₹12,000 × 1 lot | ₹12,000 |
+| Base capital | ₹6,500 + ₹12,000 | ₹18,500 |
+| Extra buffer | 10% of ₹18,500 | ₹1,850 |
+| Capital required | ₹18,500 + ₹1,850 | ₹20,350 |
+| Shortfall | ₹20,350 − ₹20,000 | ₹350 |
+
+The report shows ₹4,550 in estimated short premium proceeds separately. It does not spend that credit or assume a hedge discount. Positive `net_premium` means a credit and negative means a debit. Without a budget, `sufficient`, `remaining_capital` and `shortfall` are `None`. Monetary results use Python `Decimal`.
+
+**Broker estimates** require credentials and make a separate margin calculator request for each short leg at its full quantity. The client stays in PAPER mode. Neither method places orders or reserves funds. These estimates exclude fees, taxes, slippage and portfolio offsets. They do not represent maximum loss or guarantee that a broker will accept an order.
+
+Run `python3 checks/check_option_strategy_capital.py` from the source folder to reproduce the example without credentials.
+
+## Maximum profit, maximum loss and breakeven
+
+**Phase 11, Point 7 · BreezeX 0.12.0.** Estimate the profit or loss of an options plan held until one shared expiry. The calculation uses each leg’s signed units, strike and assumed entry premium. It considers every nonnegative underlying price, including prices beyond the listed strikes.
+
+**Methods**
+
+| Method | Returns |
+| --- | --- |
+| `plan.get_expiry_payoff(client, premiums=prices)` | One report with all bounds, breakevens, resolved legs and P&L at zero and each strike |
+| `plan.get_max_profit(client, premiums=prices)` | Maximum gain in rupees, or zero if no gain is possible |
+| `plan.get_max_loss(client, premiums=prices)` | Maximum loss as a positive rupee amount, or zero if no loss is possible |
+| `plan.get_breakeven(client, premiums=prices)` | Sorted underlying prices where expiry P&L is zero |
+
+**Arguments**
+
+Use a PAPER client with a fresh instrument master. Supply `premiums` keyed by exact trading symbol for the assumed entry prices. Omit it to model a new entry using fresh cached quotes. Use actual entry fills for an existing position. The optional `spot_price` and `deltas` select contracts. Set `total_costs` to a fixed rupee expense for the entire basket, deducted once. Costs default to zero.
+
+**Sample code**
+
+```python
+from breezex import OptionStrategyEngine
+
+plan = OptionStrategyEngine().build_multileg_strategy("Call spread", "NIFTY", legs={
+    "lower": dict(instrument="CE", direction="LONG", strike=25000),
+    "upper": dict(instrument="CE", direction="SHORT", strike=25050),
+})
+legs = plan.resolve_legs(client)
+prices = {legs["lower"]["symbol"]: 100, legs["upper"]["symbol"]: 70}
+report = plan.get_expiry_payoff(client, premiums=prices)
+print(report["max_profit"], report["max_loss"], report["breakevens"])
+```
+
+**Read the result**
+
+The offline example assumes both strikes are listed and one lot contains 65 units. The spread costs ₹100 − ₹70 = ₹30 per unit.
+
+| Underlying at expiry | Result before costs |
+| --- | --- |
+| At or below 25,000 | Maximum loss of ₹30 × 65 = ₹1,950 |
+| 25,030 | Breakeven, with zero profit or loss |
+| At or above 25,050 | Maximum profit of (₹50 − ₹30) × 65 = ₹1,300 |
+
+Try `total_costs=65`. The breakeven moves to 25,031. Maximum profit falls to ₹1,235 and maximum loss rises to ₹2,015.
+
+- Unbounded amounts use `Decimal("Infinity")`. The signed extremes are available as `best_pnl` and `worst_pnl`.
+- A strategy can have several breakevens or none. An inclusive pair such as `(25050, Decimal("Infinity"))` represents a whole range of zero P&L.
+- Use one report when comparing results from cached quotes. Separate method calls can see different prices.
+- This expiry model excludes early exits, settlement fees and other costs unless included in the fixed expense. It does not estimate margin. Mixed expiry dates are rejected.
+
+Run `python3 checks/check_option_strategy_payoff.py` from the BreezeX folder to reproduce the spread with synthetic contracts and no broker connection.
+
+## Interactive strategy payoff charts
+
+**Phase 11, Point 8 · BreezeX 0.12.0.** Explore how a strategy’s profit or loss changes with the underlying price at expiry. Start with the offline example. No broker account or internet connection is needed.
+
+```bash
+python3 checks/check_option_strategy_chart.py
+```
+
+Open the printed `file://` address in a browser with JavaScript enabled. The example uses synthetic NIFTY contracts. Enter each expiry price below or move the slider to see the result.
+
+| Expiry price | Net P&L | What to look for |
+| --- | ---: | --- |
+| 25,000 | −₹1,950 | The red line is flat below the lower strike. |
+| 25,025 | −₹325 | The long call has gained some value, but the spread still shows a loss. |
+| 25,030 | ₹0 | The diamond marks the breakeven. |
+| 25,050 | +₹1,300 | The green line reaches its cap. |
+
+Select **Show individual legs** to compare the dashed lines with the combined result. The table shows each leg’s P&L before costs. **Wider range** expands the horizontal axis. **Reset view** returns to the starting price and range.
+
+**Methods**
+
+- `plan.plot_payoff(client, **inputs)` returns a standalone HTML string.
+- `plan.export_payoff_chart(client, path, **inputs)` creates a new HTML file and returns its `Path`. Choose a new filename for each export.
+
+**Arguments**
+
+Both methods accept an optional `title` and the same `spot_price`, `premiums`, `deltas` and `total_costs` inputs as the [expiry payoff report](#maximum-profit-maximum-loss-and-breakeven).
+
+**Sample code**
+
+Use the PAPER client, plan and prices from the preceding call spread example.
+
+```python
+path = plan.export_payoff_chart(
+    client, "call-spread.html", premiums=prices,
+    total_costs=65, title="Call spread after costs",
+)
+print(path.resolve().as_uri())
+```
+
+Try 25,031 in this version. The fixed ₹65 cost moves the breakeven up one point. The chart holds the contracts and entry prices fixed. It does not stream quotes or place orders. Each export includes the selected contracts, quantities and prices, so keep it private.
+
+The plot shows a finite price window. The summary identifies unlimited outcomes and shows zero-P&L ranges. All legs must expire on the same date. The chart models expiry only, without changes in time value or volatility before expiry.
+
+## Long and short straddles
+
+**Phase 11, Point 9 · BreezeX 0.12.0.** A straddle combines a call and a put at the same strike and expiry, with the same number of units. A long straddle buys both options. A short straddle sells both.
+
+**Method**
+
+`engine.straddle(symbol, direction="LONG", strike="ATM", name=None, **overrides)`
+
+You can also use `client.straddle(...)` on a BreezeX client. That shortcut starts with the standard options defaults. The engine uses your configured defaults. Both create a draft without fetching quotes or submitting orders.
+
+**Arguments**
+
+| Argument | Meaning |
+| --- | --- |
+| `symbol` | Underlying name. For a stock, also pass `exchange="NSE"`. |
+| `direction` | `"LONG"` (default) or `"SHORT"` for both legs |
+| `strike` | `"ATM"` selects the nearest strike listed for **both** sides. Ties favour the lower strike. Alternatively, supply one positive fixed strike. |
+| `name` | Optional label. The default includes the symbol and direction. |
+| `expiry`, `lots` | Shared [expiry selector](#automatic-strike-and-expiry-selection) and lots per leg. Other [configuration overrides](#options-strategy-configuration) also apply. |
+
+**Returns**
+
+An immutable `OptionStrategy` with legs named `call` and `put`. Asymmetric edits are rejected. Use the [multi-leg builder](#multi-leg-strategy-builder) for unequal quantities or different strikes.
+
+**Sample code**
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(expiry="NEAREST", lots=1)
+long_plan = engine.straddle("NIFTY")
+short_plan = engine.straddle("NIFTY", direction="SHORT")
+print(long_plan.get_legs())
+```
+
+To compare expiry outcomes with a PAPER client and a fresh instrument master, use the same illustrative spot and entry premiums for both drafts.
+
+```python
+for draft in (long_plan, short_plan):
+    fixed = draft.pin_contracts(client, spot_price=25000)
+    legs = fixed.resolve_legs(client)
+    prices = {legs["call"]["symbol"]: 100, legs["put"]["symbol"]: 80}
+    report = fixed.get_expiry_payoff(client, premiums=prices)
+    print(fixed.name, report["max_profit"], report["max_loss"], report["breakevens"])
+```
+
+**Read the result**
+
+The offline example uses a strike of 25,000, 65 units per lot and zero costs. The two premiums total ₹180 per unit, or ₹11,700 per lot. The breakevens are 25,000 minus and plus 180.
+
+| At expiry | Long straddle | Short straddle |
+| --- | ---: | ---: |
+| 24,820 or 25,180 | ₹0 | ₹0 |
+| 25,000 | −₹11,700 | +₹11,700 |
+| 25,300 | +₹7,800 | −₹7,800 |
+
+**The short straddle has unlimited potential loss as the underlying rises.** Its maximum profit is the premium received before costs. The long straddle can lose the entire premium paid. Use `total_costs` to include a fixed expense and [estimate margin](#strategy-margin-and-capital-estimation) separately.
+
+Pin an ATM straddle before calling `to_automation_kwargs()` so the PAPER engine uses the same strike for both legs. To compare the two plans offline without credentials, run `python3 checks/check_option_strategy_straddle.py`.
+
+## Long and short strangles
+
+**Phase 11, Point 10 · BreezeX 0.12.0.** A strangle pairs a lower-strike put with a higher-strike call. Both legs have the same expiry and quantity. A long strangle buys both options. A short strangle sells both.
+
+**Method**
+
+`engine.strangle(symbol, direction="LONG", steps=1, call_strike=None, put_strike=None, name=None, **overrides)`
+
+The same shortcut is available as `client.strangle(...)` with standard defaults. Building a draft requires no quotes and places no orders.
+
+**Arguments**
+
+| Setting | Meaning |
+| --- | --- |
+| `symbol` | Underlying name. Pass `exchange="NSE"` for a stock. |
+| `direction` | `"LONG"` (default) or `"SHORT"` on both legs |
+| `steps` | Positive number of listed strike intervals away from each side’s ATM strike. The default selects one step higher for the call and one step lower for the put. |
+| `put_strike`, `call_strike` | Supply both fixed strikes instead of setting a custom step count. The put strike must be lower. |
+| `expiry`, `lots`, `name` | Shared expiry, lots per leg and optional strategy label |
+
+**Returns**
+
+An immutable `OptionStrategy` with legs named `call` and `put`. Automatic selection requires strikes on opposite sides of the spot price. Fixed strikes remain unchanged as the market moves.
+
+**Sample code**
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(expiry="NEAREST", lots=1)
+long_plan = engine.strangle("NIFTY", direction="LONG", steps=1)
+short_plan = engine.strangle("NIFTY", direction="SHORT", steps=1)
+custom = engine.strangle("NIFTY", put_strike=24950, call_strike=25050)
+print(custom.get_legs())
+```
+
+For a PAPER client with a fresh instrument master, lock both strikes before exporting to automation or comparing payoffs. The following prices are illustrative.
+
+```python
+for draft in (long_plan, short_plan):
+    fixed = draft.pin_contracts(client, spot_price=25000)
+    legs = fixed.resolve_legs(client)
+    prices = {legs["call"]["symbol"]: 70, legs["put"]["symbol"]: 60}
+    report = fixed.get_expiry_payoff(client, premiums=prices)
+    print(fixed.name, report["max_profit"], report["max_loss"], report["breakevens"])
+```
+
+**Read the result**
+
+With a 24,950 put, a 25,050 call and 65 units per leg, the two premiums total ₹130 per unit. The breakevens before costs are 24,950 − 130 = 24,820 and 25,050 + 130 = 25,180.
+
+| Underlying at expiry | Long strangle | Short strangle |
+| --- | ---: | ---: |
+| 24,820 or 25,180 | ₹0 | ₹0 |
+| From 24,950 through 25,050 | −₹8,450 | +₹8,450 |
+| 25,300 | +₹7,800 | −₹7,800 |
+
+**The short strangle has unlimited potential loss as the underlying rises.** Its premium credit is not a margin estimate. The long strangle can lose the whole premium. See [capital estimation](#strategy-margin-and-capital-estimation) and [interactive payoff charts](#interactive-strategy-payoff-charts).
+
+Run `python3 checks/check_option_strategy_strangle.py` to reproduce the synthetic example offline.
+
+## Iron condor
+
+**Phase 11, Point 11 · BreezeX 0.12.0.** An iron condor combines two short options with two protective options farther out. The lower put and higher call limit losses at expiry when all four positions are held together. All legs have the same expiry and quantity.
+
+**Method**
+
+`engine.iron_condor(symbol, short_steps=1, wing_steps=1, short_delta=None, hedge_distance=None, tolerance=None, strikes=None, name=None, **overrides)`
+
+The shortcut `client.iron_condor(...)` uses standard options defaults. Neither constructor places orders.
+
+**Arguments**
+
+| Setting | How it selects the contracts |
+| --- | --- |
+| `short_steps` | Move this many listed intervals out of the money from each side’s ATM strike. |
+| `wing_steps` | Move this many more listed intervals outward from the corresponding short strike. |
+| `short_delta`, `tolerance` | Choose both short contracts by [Delta magnitude](#delta-based-strike-selection) instead of custom short steps. Supply spot to restrict Delta candidates to out-of-the-money contracts. |
+| `hedge_distance` | Use an exact distance in strike points instead of custom wing steps. If either hedge is unlisted, selection fails. |
+| `strikes` | Supply four increasing fixed strikes in order from the long put to the long call. Unequal wing widths are allowed. Omit automatic selection settings. |
+| `expiry`, `lots`, `exchange`, `name` | Shared expiry, lots per leg, underlying exchange and optional strategy label. |
+
+**Returns**
+
+An immutable `OptionStrategy` with legs named `long_put`, `short_put`, `short_call` and `long_call`. Automatic wings are selected relative to the short contracts. Call `pin_contracts()` before exporting an automatic plan for PAPER execution.
+
+**Sample code**
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(expiry="CURRENT_WEEK", lots=1)
+plan = engine.iron_condor("NIFTY", short_steps=1, wing_steps=1)
+by_delta = engine.iron_condor("NIFTY", short_delta=0.20, tolerance=0.05, hedge_distance=100)
+manual = engine.iron_condor("NIFTY", strikes=[24900, 24950, 25050, 25100])
+print(plan.get_legs())
+```
+
+The following example uses an existing PAPER client with a fresh instrument master. The demonstration prices and strike ladder are synthetic.
+
+```python
+fixed = plan.pin_contracts(client, spot_price=25000)
+legs = fixed.resolve_legs(client)
+quotes = {"long_put": 25, "short_put": 35, "short_call": 40, "long_call": 30}
+prices = {leg["symbol"]: quotes[name] for name, leg in legs.items()}
+report = fixed.get_expiry_payoff(client, premiums=prices)
+print(report["max_profit"], report["max_loss"], report["breakevens"])
+```
+
+**Read the result**
+
+| Action | Strike | Premium per unit |
+| --- | ---: | ---: |
+| Buy put | 24,900 | ₹25 paid |
+| Sell put | 24,950 | ₹35 received |
+| Sell call | 25,050 | ₹40 received |
+| Buy call | 25,100 | ₹30 paid |
+
+The net credit is ₹20 per unit. With 65 units per leg and zero costs, the maximum profit is ₹1,300 between the two short strikes. The breakevens are 24,930 and 25,070. Beyond either protective strike, the loss is capped at (₹50 − ₹20) × 65 = ₹1,950. This expiry calculation assumes all four legs remain intact. [Margin requirements](#strategy-margin-and-capital-estimation) are estimated separately.
+
+Run `python3 checks/check_option_strategy_iron_condor.py` to reproduce the example offline. Use [interactive payoff charts](#interactive-strategy-payoff-charts) to explore other expiry prices.
+
+## Iron butterfly
+
+**Phase 11, Point 12 · BreezeX 0.12.0.** The short iron butterfly sells a put and a call at one shared strike. It buys a lower-strike put and a higher-strike call to limit losses at expiry. All four legs use the same expiry and quantity.
+
+**Method**
+
+`engine.iron_butterfly(symbol, strike="ATM", wing_steps=1, hedge_distance=None, strikes=None, name=None, **overrides)`
+
+Use `client.iron_butterfly(...)` for the shortcut with standard defaults. Both methods return a draft without fetching quotes or placing orders.
+
+**Arguments**
+
+| Setting | How to use it |
+| --- | --- |
+| `strike` | Leave at `"ATM"` for the nearest strike listed for both short options. Ties favour the lower strike. Supply a positive number to fix the centre. |
+| `wing_steps` | Move outward from the centre by this many listed intervals on each side. Defaults to one. |
+| `hedge_distance` | Specify an exact number of strike points instead of custom wing steps. Missing hedges cause selection to fail. |
+| `strikes` | Supply three increasing values in order — lower put, shared centre and upper call. This also supports unequal wing widths. Omit other strike settings. |
+| `expiry`, `lots`, `exchange`, `name` | Shared expiry, lots per leg, underlying exchange and optional strategy label. |
+
+**Returns**
+
+An immutable `OptionStrategy` with four legs named `long_put`, `short_put`, `short_call` and `long_call`. Pin automatic selections before exporting to [PAPER automation](#multi-leg-options-automation).
+
+**Sample code**
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(expiry="CURRENT_WEEK", lots=1)
+plan = engine.iron_butterfly("NIFTY", hedge_distance=100)
+manual = engine.iron_butterfly("NIFTY", strikes=[24900, 25000, 25100])
+print(plan.get_legs())
+```
+
+Use an existing PAPER client with a fresh local instrument master to resolve the contracts. The following prices are synthetic.
+
+```python
+fixed = plan.pin_contracts(client, spot_price=25000)
+legs = fixed.resolve_legs(client)
+quotes = {"long_put": 30, "short_put": 65, "short_call": 70, "long_call": 35}
+prices = {leg["symbol"]: quotes[name] for name, leg in legs.items()}
+report = fixed.get_expiry_payoff(client, premiums=prices)
+print(report["max_profit"], report["max_loss"], report["breakevens"])
+```
+
+**Read the result**
+
+The sample sells both options at 25,000 and buys protection at 24,900 and 25,100. The net credit per unit is ₹65 + ₹70 − ₹30 − ₹35 = ₹70. With 65 units per leg and no costs, the model gives the following results.
+
+| Underlying at expiry | Net P&L |
+| --- | ---: |
+| At or below 24,900 | −₹1,950 |
+| 24,930 | ₹0 |
+| 25,000 | +₹4,550 |
+| 25,070 | ₹0 |
+| At or above 25,100 | −₹1,950 |
+
+The peak occurs only at the shared strike. The loss limit assumes all four legs remain intact through expiry. See [margin estimation](#strategy-margin-and-capital-estimation) and [interactive charts](#interactive-strategy-payoff-charts).
+
+Run `python3 checks/check_option_strategy_iron_butterfly.py` to reproduce the calculation offline without credentials.
+
+## Bull call and bear put spreads
+
+**Phase 11, Point 13 · BreezeX 0.12.0.** A vertical spread combines one purchase and one sale of the same option type, with different strikes and an equal quantity for the same expiry.
+
+| Direction | Buy | Sell |
+| --- | --- | --- |
+| `BULL_CALL` | Lower-strike call | Higher-strike call |
+| `BEAR_PUT` | Higher-strike put | Lower-strike put |
+
+**Method**
+
+`engine.vertical_spread(symbol, direction="BULL_CALL", long_strike="ATM", steps=1, width=None, strikes=None, name=None, **overrides)`
+
+Use `client.vertical_spread(...)` for the same shortcut with standard defaults. Creating a draft requires no login and places no orders.
+
+**Arguments**
+
+| Setting | Meaning |
+| --- | --- |
+| `direction` | `"BULL_CALL"` (default) or `"BEAR_PUT"` |
+| `long_strike` | Strike to buy. Use `"ATM"` for the nearest listed strike or supply a fixed strike. |
+| `steps` | Number of listed strike intervals from the purchase to the sale. Defaults to one. |
+| `width` | Exact strike distance in points instead of custom steps. If the required strike is missing, selection fails. |
+| `strikes` | Two fixed strikes in **ascending order** for either direction. Omit automatic selection settings. |
+| `expiry`, `lots`, `exchange`, `name` | Shared expiry, lots per leg, underlying exchange and optional strategy label. |
+
+**Returns**
+
+An immutable `OptionStrategy` with `long_call` and `short_call`, or `long_put` and `short_put`. Pin automatically selected legs before exporting to [PAPER automation](#multi-leg-options-automation).
+
+**Sample code**
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(expiry="CURRENT_WEEK", lots=1)
+bull = engine.vertical_spread("NIFTY", direction="BULL_CALL", width=50)
+bear = engine.vertical_spread("NIFTY", direction="BEAR_PUT", width=50)
+manual = engine.vertical_spread("NIFTY", direction="BEAR_PUT", strikes=[24950, 25000])
+print(manual.get_legs())  # Buy the 25000 put and sell the 24950 put.
+```
+
+With an existing PAPER client and a fresh instrument master, compare the two plans using synthetic premiums.
+
+```python
+for draft in (bull, bear):
+    fixed = draft.pin_contracts(client, spot_price=25000)
+    legs = fixed.resolve_legs(client)
+    prices = {leg["symbol"]: 100 if leg["direction"] == "LONG" else 70
+              for leg in legs.values()}
+    report = fixed.get_expiry_payoff(client, premiums=prices)
+    print(fixed.name, report["max_profit"], report["max_loss"], report["breakevens"])
+```
+
+**Read the result**
+
+In the offline example, each spread costs ₹100 − ₹70 = ₹30 per unit. With 65 units and both legs held until expiry, maximum loss is ₹30 × 65 = ₹1,950. Maximum profit is (₹50 − ₹30) × 65 = ₹1,300 before costs.
+
+| Spread | Purchased strike | Sold strike | Breakeven | Maximum profit at expiry |
+| --- | ---: | ---: | ---: | --- |
+| Bull call | 25,000 | 25,050 | 25,030 | At or above 25,050 |
+| Bear put | 25,000 | 24,950 | 24,970 | At or below 24,950 |
+
+Try `total_costs=65` in the payoff call. The bull call breakeven rises to 25,031 and the bear put breakeven falls to 24,969. For [capital estimation](#strategy-margin-and-capital-estimation), supply the standalone margin for `short_call` or `short_put`. The expiry loss limit and the funding estimate are different quantities.
+
+Run `python3 checks/check_option_strategy_vertical_spread.py` for the offline comparison without credentials.
+
+## Bull put and bear call spreads
+
+**Phase 11, Point 14 · BreezeX 0.12.0.** Sell one option and buy a cheaper option of the same type and expiry in equal quantity. The difference in premiums is the credit. The purchased option limits the loss at expiry.
+
+| Direction | Sell | Buy for protection |
+|---|---|---|
+| `BULL_PUT` (default) | Higher-strike put | Lower-strike put |
+| `BEAR_CALL` | Lower-strike call | Higher-strike call |
+
+`engine.credit_spread(symbol, direction="BULL_PUT", short_strike="ATM", steps=1, width=None, strikes=None, name=None, **overrides)`
+
+Use `client.credit_spread(...)` for the same builder with standard defaults. It returns a PAPER `OptionStrategy` with the purchase first. Building a plan requires no login and sends no orders. Check the premiums separately to confirm a net credit.
+
+- Leave `short_strike="ATM"` to sell near the spot price, or enter a listed strike.
+- The hedge defaults to one listed strike away. Use `steps=2` for two intervals or `width=50` for exactly 50 points.
+- To choose both strikes, pass `strikes=[lower, higher]` alone for strike selection. Set `lots` and `expiry` for both legs together.
+
+### Try both directions offline
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(expiry="CURRENT_WEEK")
+bull = engine.credit_spread("NIFTY", width=50)
+bear = engine.credit_spread("NIFTY", direction="BEAR_CALL", strikes=[25000, 25050])
+```
+
+With a BreezeX `client` and matching instrument data, freeze the contracts and calculate the expiry payoff using example premiums.
+
+```python
+for draft in (bull, bear):
+    fixed = draft.pin_contracts(client, spot_price=25000)
+    legs = fixed.resolve_legs(client)
+    prices = {r["symbol"]: 100 if r["direction"] == "SHORT" else 70 for r in legs.values()}
+    report = fixed.get_expiry_payoff(client, premiums=prices)
+    print(fixed.name, report["max_profit"], report["max_loss"], report["breakevens"])
+```
+
+In this example, the credit is ₹100 − ₹70 = ₹30 per unit. For 65 units, maximum profit is ₹1,950 and maximum loss is (₹50 − ₹30) × 65 = ₹1,300 before costs.
+
+| Example | Buy | Sell | Breakeven | Maximum profit at expiry |
+|---|---:|---:|---:|---|
+| Bull put | 24,950 | 25,000 | 24,970 | At or above 25,000 |
+| Bear call | 25,050 | 25,000 | 25,030 | At or below 25,000 |
+
+Run `python3 checks/check_option_strategy_credit_spread.py` from the BreezeX folder to reproduce both examples with synthetic data and no credentials.
+
+## Calendar and diagonal spreads
+
+**Phase 11, Point 15 · BreezeX 0.12.0.** A calendar uses the same strike on two expiry dates. A diagonal changes both the strike and the expiry. Both legs use the same underlying, option type and quantity.
+
+| Direction | Earlier expiry (`near`) | Later expiry (`far`) |
+|---|---|---|
+| `LONG` (default) | Sell | Buy |
+| `SHORT` | Buy | Sell |
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine()
+calendar = engine.calendar_spread("NIFTY", instrument="CE", strike="ATM")
+diagonal = engine.calendar_spread("NIFTY", instrument="PE", strikes=[25000, 24950],
+                                  near_expiry="NEAREST", far_expiry="NEXT")
+```
+
+Both methods of access, `engine.calendar_spread(...)` and `client.calendar_spread(...)`, return a PAPER plan without placing orders.
+
+- Use `strike=25000` for a fixed calendar or leave `strike="ATM"` to find the closest strike listed for **both** expiries.
+- For a diagonal, pass `strikes=[near_strike, far_strike]` in expiry order, even when the second strike is lower.
+- The near expiry defaults to the engine setting (initially the nearest expiry). The far expiry defaults to the second active expiry. When changing the near expiry, choose a later far expiry explicitly. Both accept expiry indices, named periods or ISO dates.
+- Set `lots` for both legs. Resolution rejects mismatched contract sizes.
+
+### What happens when the first option expires?
+
+The later option still has value. Supply an estimated price per unit for it with `far_price`. The example uses a synthetic client with two listed expiries and 65 units per lot.
+
+```python
+fixed = calendar.pin_contracts(client, spot_price=25000)
+rows = fixed.resolve_legs(client)
+prices = {rows["near"]["symbol"]: 70, rows["far"]["symbol"]: 100}
+pnl = fixed.get_near_expiry_pnl(client, premiums=prices, settlement=25000,
+                                far_price=45, total_costs=0)
+print(pnl)  # 975.00
+```
+
+At a settlement of 25,000, the 25,000 call expiring first has zero intrinsic value. The initial debit was ₹30 per unit. Marking the remaining call at ₹45 gives (₹45 − ₹30) × 65 = **₹975** before costs. A ₹20 mark instead gives **−₹650**. These are scenarios, not predictions.
+
+Use `estimate_capital()` for funding estimates. The single-expiry payoff chart, maximum profit/loss, breakeven and automated basket execution are unavailable for these two-expiry plans.
+
+Run `python3 checks/check_option_strategy_calendar_spread.py` from the BreezeX folder for both examples without credentials.
+
+## Ratio spreads and backspreads
+
+**Phase 11, Point 16 · BreezeX 0.12.0.** Use two strikes of the same option type and expiry, with more lots at the outer strike. For calls the outer strike is higher. For puts it is lower.
+
+| Direction | Reference strike | Outer strike |
+|---|---|---|
+| `RATIO` (default) | Buy 1 lot | Sell 2 lots |
+| `BACKSPREAD` | Sell 1 lot | Buy 2 lots |
+
+**Risk warning** — A call ratio spread has unlimited potential loss as the underlying rises. A put ratio spread can lose heavily as the underlying falls toward zero. A margin estimate does not cap the loss.
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine()
+calls = engine.ratio_spread("NIFTY", instrument="CE", ratio=(1, 2), width=50)
+puts = engine.ratio_spread("NIFTY", instrument="PE", direction="BACKSPREAD",
+                           strikes=[24950, 25000], ratio=(1, 2))
+```
+
+Both `engine.ratio_spread(...)` and `client.ratio_spread(...)` return a PAPER plan without placing orders.
+
+- `ratio=(1, 2)` means reference lots first and outer lots second, even for puts. Use two increasing positive integers. With `ratio=(2, 3)` and `lots=2`, the legs have 4 and 6 lots.
+- The default `strike="ATM"` selects a reference near spot. Supply a number for a fixed reference. Choose `steps` for listed intervals (default 1) or `width` for an exact point distance.
+- Alternatively, use `strikes=[lower, higher]` for both calls and puts. Set `expiry` once for both legs.
+- Call `pin_contracts()` before exporting automatically selected strikes with `to_automation_kwargs()`.
+
+### Check the payoff before paper trading
+
+With a PAPER client and matching instrument data, try synthetic premiums of ₹100 and ₹40 per unit.
+
+```python
+for draft in (calls, puts):
+    fixed = draft.pin_contracts(client, spot_price=25000)
+    rows = fixed.resolve_legs(client)
+    prices = {r["symbol"]: 100 if r["strike"] == 25000 else 40 for r in rows.values()}
+    report = fixed.get_expiry_payoff(client, premiums=prices)
+    print(fixed.name, report["max_profit"], report["max_loss"], report["breakevens"])
+```
+
+For the call ratio, buying one call at ₹100 and selling two at ₹40 costs ₹20 per unit. At 25,050 the purchased call is worth ₹50 and both sold calls expire worthless. With 65 units per lot, the peak profit is (₹50 − ₹20) × 65 = ₹1,950 before costs. Above 25,050, each additional point reduces profit by ₹65.
+
+| Synthetic example | Breakevens | Maximum profit | Maximum loss |
+|---|---|---:|---:|
+| Call ratio | 25,020 and 25,080 | ₹1,950 | Unlimited |
+| Call backspread | 25,020 and 25,080 | Unlimited | ₹1,950 |
+| Put ratio | 24,920 and 24,980 | ₹1,950 | ₹16,19,800 |
+| Put backspread | 24,920 and 24,980 | ₹16,19,800 | ₹1,950 |
+
+The large put payoff extremes assume a settlement of zero. Run `python3 checks/check_option_strategy_ratio_spread.py` from the BreezeX folder to reproduce all four results offline.
+
+## Covered calls and protective puts
+
+**Phase 11, Point 17 · BreezeX 0.12.0.** Start with shares you already own. A covered call adds a short call and caps gains above its strike. A protective put adds a long put and limits downside at expiry for the shares it covers.
+
+| Plan | Existing position | Option | Effect on breakeven |
+|---|---|---|---|
+| `covered_call()` | Long NSE shares | Sell a call | Premium received reduces breakeven |
+| `protective_put()` | Long NSE shares | Buy a put | Premium paid increases breakeven |
+
+These are separate examples for the same holding. Both builders return a PAPER plan. They do not check your demat account, buy shares or submit orders. Options-only basket automation is disabled for these plans.
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine()
+call = engine.covered_call("RELIANCE", stock_entry=1200, shares=500, strike=1250)
+put = engine.protective_put("RELIANCE", stock_entry=1200, shares=500, strike=1150)
+```
+
+- `stock_entry` is the cost per share in rupees. Use `spot_price` separately for automatic strike selection.
+- `shares` is the number allocated to this plan. It must equal the listed option lot size multiplied by `lots` (default 1). If omitted, BreezeX models the required quantity. That quantity is an assumption about ownership.
+- Use a fixed strike, `"ATM"` (default), `"OTM"` or `"ITM"`. Set `steps` for OTM or ITM intervals. Both builders accept `expiry`, `name` and standard settings. The exchange is NSE.
+- The same shortcuts are available as `client.covered_call(...)` and `client.protective_put(...)`.
+
+### Compare the two plans
+
+This example uses a synthetic instrument master with 500 shares per lot and a premium of ₹20 per share. The offline check below supplies the PAPER client.
+
+```python
+for plan, key in ((call, "short_call"), (put, "long_put")):
+    rows = plan.resolve_legs(client)
+    prices = {rows[key]["symbol"]: 20}
+    report = plan.get_expiry_payoff(client, premiums=prices)
+    print(plan.name, report["max_profit"], report["max_loss"], report["breakevens"])
+```
+
+| Example before costs | Breakeven | Maximum profit | Maximum loss |
+|---|---:|---:|---:|
+| Covered call | ₹1,180 | ₹35,000 | ₹5,90,000 |
+| Protective put | ₹1,220 | Unlimited | ₹35,000 |
+
+The covered call still loses ₹5,90,000 if the stock falls to zero. For the protective put, the ₹50 gap between cost and strike plus the ₹20 premium gives a maximum loss of ₹70 per share.
+
+`estimate_capital()` shows the existing share cost under `["legs"]["stock"]["cost_basis"]`. Additional funding excludes those shares. Supply `margin_per_lot={"short_call": 50000}` for an example standalone call margin. The estimator assumes no broker margin discount for holding shares.
+
+Run `python3 checks/check_option_strategy_stock.py` from the BreezeX folder to compare both plans offline.
+
+## Synthetic futures
+
+**Phase 11, Point 18 · BreezeX 0.12.0.** A synthetic future pairs a call and a put at the same strike, expiry and quantity. It uses two options. No futures contract is purchased.
+
+| Direction | Buy | Sell | Effect of a one-point rise at expiry for 65 units |
+|---|---|---|---:|
+| `LONG` (default) | Call | Put | +₹65 |
+| `SHORT` | Put | Call | −₹65 |
+
+### Build a plan offline
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine()
+long_plan = engine.synthetic_futures("NIFTY", direction="LONG", strike="ATM")
+short_plan = engine.synthetic_futures("NIFTY", direction="SHORT", strike=25000)
+```
+
+The `client.synthetic_futures(...)` shortcut also returns a PAPER plan. Building a plan sends no orders. Set `lots` and `expiry` once for both options. The default `strike="ATM"` selects the nearest strike listed for both sides. Use `pin_contracts()` to lock that pair before exporting it with `to_automation_kwargs()` for paper execution.
+
+### Calculate the entry price and breakeven
+
+Use a PAPER client with matching instrument data. The example uses synthetic premiums of ₹100 for the call and ₹80 for the put.
+
+```python
+for plan in (long_plan, short_plan):
+    fixed = plan.pin_contracts(client, spot_price=25000)
+    rows = fixed.resolve_legs(client)
+    prices = {rows["call"]["symbol"]: 100, rows["put"]["symbol"]: 80}
+    report = fixed.get_expiry_payoff(client, premiums=prices, total_costs=65)
+    print(fixed.name, report["synthetic_entry_price"], report["breakevens"])
+```
+
+The **synthetic entry price** is strike + call premium − put premium. Here it is 25,000 + 100 − 80 = **25,020** for both directions. This is the expiry breakeven before costs. With 65 units, ₹65 in total costs moves the breakeven by one point.
+
+| Example | Net option premium | Breakeven after costs | P&L at 25,100 after costs |
+|---|---:|---:|---:|
+| Long | ₹1,300 paid | 25,021 | +₹5,135 |
+| Short | ₹1,300 received | 25,019 | −₹5,265 |
+
+**Risk** — The net premium does not cap losses. The long can lose substantially if the underlying falls. The short has unlimited potential loss as the underlying rises. For standalone margin estimates, supply `margin_per_lot` keyed by the sold leg, `"put"` for long or `"call"` for short.
+
+Run `python3 checks/check_option_strategy_synthetic_futures.py` from the BreezeX folder to check both directions offline before costs.
+
+## Custom strategies
+
+**Phase 11, Point 19 · BreezeX 0.12.0.** Use `custom_strategy()` to combine calls and puts on one underlying. The builder has no fixed leg limit. It returns an editable PAPER plan and sends no orders.
+
+### Start with two legs
+
+Each leg describes one contract you want to buy (`LONG`) or sell (`SHORT`). Give each one a distinct name so you can edit it later.
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine()
+plan = engine.custom_strategy("NIFTY", name="My call spread")
+plan = plan.add_leg("lower", instrument="CE", direction="LONG", strike=25000)
+plan = plan.add_leg("upper", instrument="CE", direction="SHORT", strike=25050)
+print(plan.get_legs())
+```
+
+Edits return a new plan. Save the result of `add_leg()`, `update_leg()` or `remove_leg()` to keep the change.
+
+### Build six legs at once
+
+This example combines a call butterfly and a put butterfly. Each buys one lot at each outside strike and sells two lots at the middle strike.
+
+```python
+basket = engine.custom_strategy("NIFTY", name="Two butterflies", legs=[
+    dict(name="low_call",  instrument="CE", direction="LONG",  strike=24950),
+    dict(name="mid_call",  instrument="CE", direction="SHORT", strike=25000, lots=2),
+    dict(name="high_call", instrument="CE", direction="LONG",  strike=25050),
+    dict(name="low_put",   instrument="PE", direction="LONG",  strike=24950),
+    dict(name="mid_put",   instrument="PE", direction="SHORT", strike=25000, lots=2),
+    dict(name="high_put",  instrument="PE", direction="LONG",  strike=25050),
+])
+```
+
+Use a PAPER client with matching contracts and the following synthetic premiums in leg order.
+
+```python
+rows = basket.resolve_legs(client)
+quotes = [110, 70, 40, 40, 70, 110]
+prices = {row["symbol"]: price for row, price in zip(rows.values(), quotes, strict=True)}
+report = basket.get_expiry_payoff(client, premiums=prices)
+print(report["max_profit"], report["max_loss"], report["breakevens"])
+```
+
+For 65 units per lot before costs, the example has a maximum profit of ₹5,200 at 25,000 and a maximum loss of ₹1,300. It breaks even at 24,960 and 25,040.
+
+### Choose your inputs
+
+`engine.custom_strategy(symbol, *, legs=None, name=None, **overrides)` and `client.custom_strategy(...)` accept the same settings.
+
+- Omit `legs` to start empty. Otherwise supply a named dictionary of specifications, a list or an ordered generator. Unnamed list entries receive names such as `leg_1` and `leg_2`.
+- Dictionary entries inherit `lots` and `expiry` unless overridden. An existing `OptionLeg` in a list keeps its own settings.
+- Use fixed strikes, ATM, ITM, OTM, premium or Delta selection. Combine repeated contracts by changing `lots`. Duplicate names and duplicate resolved contracts are rejected.
+- For paper automation, use at least two legs with one expiry. Pin dynamic selections with `pin_contracts()` before exporting `to_automation_kwargs()`. Mixed expiries support planning, but the expiry chart and basket executor require one date. Available contracts and execution risk limits still apply.
+
+Run `python3 checks/check_option_strategy_custom.py` from the BreezeX folder for the six-leg example without credentials.
+
+## Combined strategy Greeks
+
+**Phase 11, Point 20 · BreezeX 0.12.0.** Use `plan.get_strategy_greeks(client, ...)` to see how the value of the entire position responds to small changes in price, time, volatility and rates. BreezeX multiplies each option’s per-unit Greeks by its signed quantity and adds the results. A purchased lot contributes positive units and a sold lot contributes negative units. Each held share adds one Delta and zero to the other four Greeks.
+
+### Try a long straddle
+
+This example assumes 20% annual implied volatility and a 6% annual risk-free rate. Use a PAPER client with a fresh instrument master. To run the example without credentials, use the offline check below.
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(risk_free_rate=0.06)
+plan = engine.straddle("NIFTY", direction="LONG", lots=1)
+report = plan.get_strategy_greeks(client, spot_price=25000, iv=0.20)
+
+for key in ("delta", "gamma", "theta", "vega", "rho"):
+    print(key, round(report[key], 4))
+
+for name, leg in report["legs"].items():
+    print(name, leg["units"], leg["per_unit"]["delta"], leg["delta"])
+```
+
+### Read the totals
+
+| Key | What it estimates, with other inputs held constant |
+|---|---|
+| `delta` | Change in position value in ₹ for a one-point rise in the underlying |
+| `gamma` | Change in position Delta for a one-point rise in the underlying |
+| `theta` | Change in value in ₹ per calendar day that passes |
+| `vega` | Change in value in ₹ if every option’s IV rises by one percentage point |
+| `rho` | Change in value in ₹ if the annual risk-free rate rises by one percentage point |
+
+For example, a Vega of 752 means a rise in IV from 20% to 21% adds approximately ₹752 to the modeled position value. The totals already include all lots. These are local estimates, so larger moves and changes near expiry can differ substantially.
+
+### Choose the inputs
+
+- Supply `spot_price` or use a fresh cached underlying tick. Supply `risk_free_rate` on the engine or the method. Optional `dividend_yield` defaults to zero. Rates and IV use annual decimals.
+- Use one `iv` for all legs or a mapping from option trading symbol to IV. To infer IV instead, omit `iv` and supply `premiums` keyed by trading symbol or use fresh cached option quotes. Missing or unusable inputs for a selected option stop the report.
+- For premium-based selection, you can supply selection prices alongside IV. For Delta-based selection, `deltas` supplies selection values only. The report recalculates sensitivities from the valuation inputs.
+- Each expiry is valued separately at the same `as_of` time. This supports calendars, diagonals and custom baskets. The contract lookup uses the current instrument master. For repeated comparisons, call `pin_contracts()` first to keep the same contracts.
+
+Run `python3 checks/check_option_strategy_greeks.py` from the BreezeX folder to compare a long straddle and synthetic futures using synthetic data.
+
+## Probability of profit
+
+**Phase 11, Point 21 · BreezeX 0.12.0.** `plan.get_probability_of_profit()` estimates the chance that net P&L is **strictly positive at expiry**. The calculation uses a risk-neutral lognormal model with constant volatility, rate and dividend yield. It does not predict your real-world win rate, the size of gains or losses, or the chance of hitting an intraday target.
+
+### Try a long straddle
+
+Use a PAPER client with a fresh instrument master. This example uses synthetic prices of ₹100 each for a call and put with the same strike.
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(risk_free_rate=0.06)
+plan = engine.straddle("NIFTY", strike=25000, direction="LONG")
+rows = plan.resolve_legs(client)
+prices = {row["symbol"]: 100 for row in rows.values()}
+
+report = plan.get_probability_of_profit(
+    client, spot_price=25000, premiums=prices, iv=0.20, total_costs=0
+)
+print(f"Estimated POP {report['pop_percent']:.2f}%")
+print(report["profit_ranges"])
+```
+
+The two premiums cost ₹200 per unit. Before costs, a long straddle earns a profit below 24,800 or above 25,200. The short straddle earns a profit between those prices. With 65 units and ₹65 in total costs, the long straddle needs one more point of movement on either side.
+
+| Report field | Meaning |
+|---|---|
+| `pop_percent` | Model probability of profit from 0 to 100 |
+| `probability_of_profit`, `probability_of_loss`, `probability_of_breakeven` | Fractions from 0 to 1. A flat zero-P&L interval can have positive probability. |
+| `profit_ranges` | Lower and upper price boundaries for each profitable interval. Infinity means there is no upper bound. |
+| `breakevens` | Settlement prices or ranges where net P&L is zero |
+| `as_of`, `expiry_time` | Valuation time and scheduled settlement session close used for the model |
+
+### Choose the inputs
+
+- Supply one positive annual `iv` for the underlying, such as `0.20` for 20%. Option premiums determine the entry cost. IV determines the modeled spread of settlement prices.
+- Provide an annual `risk_free_rate` on the engine or method. The optional `dividend_yield` defaults to zero. Both use annual decimals.
+- Supply `spot_price` and symbol-keyed `premiums` or use fresh cached prices. Set `total_costs` once in rupees for the whole position.
+- The optional `as_of` sets the valuation clock. Contract selection still uses current listings. Use `pin_contracts()` to hold the contracts fixed across scenarios.
+- All options must share an expiry. A calendar or diagonal still has a live option when the first leg expires, so use `get_near_expiry_pnl()` for those scenarios.
+
+Run `python3 checks/check_option_strategy_probability.py` from the BreezeX folder. The offline example uses a fixed clock and synthetic data, so it works without credentials.
+
+## IV rank and IV percentile
+
+**Phase 11, Point 22 · BreezeX 0.12.0.** Implied volatility (IV) is the volatility implied by an option price. IV rank compares today's reading with the historical low and high. IV percentile counts how often earlier readings were lower.
+
+### Try five days of sample data
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine()
+history = [0.12, 0.14, 0.16, 0.18, 0.32]  # Oldest first
+today = 0.20                             # 20% annual IV
+
+rank = engine.get_iv_rank(history, current_iv=today)
+percentile = engine.get_iv_percentile(history, current_iv=today)
+print(f"IV rank {rank:.2f} | IV percentile {percentile:.2f}%")
+```
+
+| Result | How to read it |
+|---|---|
+| IV rank **40** | Today's 20% IV is 40% of the way from 12% to 32%. |
+| IV percentile **80%** | Four of the five earlier readings were below 20%. |
+
+The single 32% reading stretches the range. That explains why the rank can be low even when most days had lower IV. Neither number gives the probability of a profitable trade.
+
+### Use your own data
+
+Both methods return a float from 0 to 100. Call them on `BreezeX`, an engine or a strategy plan. They calculate from the values you provide and make no broker requests.
+
+- Pass `iv_history` as a list, ordered iterable or pandas Series from oldest to newest. Use annual decimals and one comparable observation per trading day. Keep the underlying, expiry selection and sampling time consistent.
+- If you omit `current_iv`, the last reading becomes the current value. Otherwise, supply only earlier observations in the history.
+- The default `lookback=252` uses up to 252 prior observations. Set a smaller count or use `lookback=None` for the full history. At least two earlier readings are required. Missing, nonpositive or nonfinite IV in the selected window raises `ValidationError`.
+- Rank is capped at 0 and 100 outside the historical range. A flat history has no range, so rank raises `ValidationError`. Percentile counts ties in the denominator only.
+- For a current ATM reading from an existing `get_iv_chain()` result, use `today = chain.attrs["atm_iv"]`. Check that it is available before calling either method. The option chain is a snapshot across strikes. Store earlier daily ATM readings separately for the history.
+
+Run `python3 checks/check_option_strategy_iv_statistics.py` from the BreezeX folder for an offline example.
+
+## Volatility skew and IV term structure
+
+**Phase 11, Point 23 · BreezeX 0.12.0.** Skew compares implied volatility (IV) at different strikes for one expiry. Term structure compares IV at different expiries for the same underlying.
+
+### Compare a call and a put
+
+With a connected BreezeX client, fetch one option chain. The example assumes a 6% annual risk-free rate and zero dividend yield.
+
+```python
+skew = client.get_iv_skew("NIFTY", expiry=0, risk_free_rate=0.06,
+                          target_delta=0.25, tolerance=0.05)
+print(skew["put"], skew["call"])
+print(f"Put minus call {100 * skew['put_call_skew']:.2f} IV points")
+print(skew["strikes"][["Strike Price", "CE IV", "PE IV", "CE Delta", "PE Delta"]])
+```
+
+BreezeX selects the nearest listed out-of-the-money call and put by absolute Delta. The defaults accept a call between +0.20 and +0.30 and a put between −0.30 and −0.20. Inspect the actual strikes and Deltas in the result. Missing eligible wings raise `MarketDataUnavailableError`. The method does not interpolate.
+
+| Result | Example with 24% put IV, 18% call IV and 20% ATM IV |
+|---|---|
+| `put_call_skew` | Put IV minus call IV = +6 IV points |
+| `risk_reversal` | Call IV minus put IV = −6 IV points |
+| `butterfly` | Average wing IV minus ATM IV = +1 IV point |
+| `strikes` | Strike-by-strike DataFrame with IV, Greeks and each side's difference from ATM IV |
+
+IVs and spreads are decimals. Multiply a spread by 100 to display IV points. The [CME explanation of risk reversals and butterflies](https://www.cmegroup.com/articles/2026/the-fx-options-vol-converter.html) describes these comparisons.
+
+### Compare expiries
+
+```python
+term = client.get_iv_term_structure("NIFTY", expiries=[0, 1], risk_free_rate=0.06)
+print(term["shape"])
+print(term["curve"][["expiry", "atm", "atm_iv", "change_iv"]])
+print(f"Far minus near {100 * term['far_minus_near_iv']:.2f} IV points")
+```
+
+The client fetches one ATM snapshot per expiry. Use indices or ISO dates. Each row averages the ATM call and put IVs for that expiry. For example, 20% near IV and 22% far IV give a **RISING** curve with a +2 point spread. Other shapes are **FALLING**, **FLAT** and **MIXED**. The first row has no previous expiry, so its change is blank.
+
+Snapshots are sequential. The default `max_snapshot_seconds=60` limits the time between the earliest and latest snapshots. It does not check individual quote age. Use comparable rate and dividend assumptions across your snapshots.
+
+### Reuse existing chains offline
+
+Pass a saved BreezeX IV chain to `BreezeX.calculate_iv_skew(chain)` or a list to `BreezeX.calculate_iv_term_structure([near, far])`. These calculations require the original DataFrame metadata, including the valuation time. Both are also available on the strategy engine and strategy plans.
+
+Run `python3 checks/check_option_strategy_iv_analysis.py` from the BreezeX folder for the synthetic example without credentials.
+
+## Open interest buildup
+
+**Phase 11, Point 24 · BreezeX 0.12.0.** Open interest (OI) counts outstanding contracts. BreezeX compares each option's own premium and OI changes independently for calls (CE) and puts (PE). These labels describe observed changes. They cannot identify who opened a position or predict the underlying's direction.
+
+| Option premium | OI | Label |
+|---|---|---|
+| Up | Up | `LONG_BUILDUP` |
+| Down | Up | `SHORT_BUILDUP` |
+| Up | Down | `SHORT_COVERING` |
+| Down | Down | `LONG_UNWINDING` |
+| Either change is zero, with both available | | `NEUTRAL` |
+| Missing price or OI comparison | | `UNAVAILABLE` |
+
+### Check the nearest expiry
+
+With a connected BreezeX client, request the ATM strike and up to five strikes on either side.
+
+```python
+report = client.get_oi_buildup("NIFTY", expiry=0, num_strikes=5)
+columns = ["Strike Price", "CE Buildup", "PE Buildup"]
+print(report["strikes"][columns])
+print(report["call_counts"])
+print(report["put_counts"])
+```
+
+By default, `basis="BROKER"` in the report means BreezeX subtracts the previous close from the latest option price and uses the broker's reported OI change. For example, if a call falls from ₹100 to ₹90 while its OI rises by 200, the call is labelled `SHORT_BUILDUP`. Missing or zero premiums are unavailable. Zero OI is valid.
+
+### Compare two snapshots
+
+Save a full advanced chain at the start of the interval. At a later time, take another snapshot of the same underlying and expiry.
+
+```python
+_, earlier = client.get_advanced_option_chain("NIFTY", expiry=0)
+# Run the following lines later, when you want to measure the changes.
+_, current = client.get_advanced_option_chain("NIFTY", expiry=earlier.attrs["expiry"])
+interval = client.calculate_oi_buildup(current, previous_chain=earlier)
+print(interval["strikes"][["Strike Price", "CE Price Change", "CE OI Change", "CE Buildup"]])
+```
+
+With `previous_chain`, the report uses `SNAPSHOT` mode. Both changes come from matching the same strike and option side across the two snapshots. A missing earlier contract stays unavailable. Preserve the original DataFrame metadata for symbol, expiry and timestamp checks. Snapshot times do not guarantee that individual contracts traded recently.
+
+- `get_oi_buildup(Underlying, exchange="INDEX", expiry=0, num_strikes=None, *, previous_chain=None)` fetches one current advanced chain.
+- `BreezeX.calculate_oi_buildup(chain, num_strikes=None, *, previous_chain=None)` reuses saved chains offline.
+- In the returned `strikes` table, `CE OI Change` and `PE OI Change` are the changes used for classification. Columns ending in `Broker OI Change` preserve the broker values for comparison.
+- Leave `num_strikes=None` for the full chain or use `0` for ATM only. Counts refer to the selected strikes.
+
+Run `python3 checks/check_option_strategy_oi_buildup.py` from the BreezeX folder to see all six labels without credentials.
+
+## Premium monitoring
+
+**Phase 11, Point 25 · BreezeX 0.12.0.** Track the same option contracts as their prices change. The monitor resolves strikes and expiry once. An ATM move leaves the selected contracts in place. The monitor only reads prices and never places orders.
+
+### Try two option prices
+
+This example assumes a PAPER client with a fresh master listing the 25,000 call and put. The offline check below supplies synthetic contracts.
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(max_age_seconds=5)
+plan = engine.straddle("NIFTY", strike=25000)
+monitor = plan.monitor_premium(client, max_skew_seconds=2)
+call, put = monitor.symbols
+prices = {call: 100, put: 80}
+
+print(plan.get_combined_premium(client, premiums=prices))         # 180
+print(plan.get_synthetic_futures_price(client, premiums=prices))  # 25020
+print(monitor.snapshot(premiums=prices)["net_premium"])           # -11700 for 65 units
+```
+
+| Field | Meaning |
+|---|---|
+| `combined_premium` | Unsigned premium points for the smallest whole lot ratio. Two equal lots on each side still give 100 + 80. A 1-to-2 basket gives 100 + 2 × 80. |
+| `gross_premium` | Sum of unsigned option values in rupees, including all units |
+| `net_premium` | Current sell proceeds minus purchase costs in rupees. A negative value means a debit. |
+| `synthetic_futures_price` | Strike + call premium − put premium for one call and one put sharing strike and expiry. Other baskets return `None` in the snapshot. |
+| `legs` | Pinned contract details, premiums, signed amounts and trade times |
+
+The synthetic price is calculated from options. It can differ from the traded futures quote. Existing stock holdings are excluded from option premiums. Net premium changes are not realized P&L.
+
+### Watch live quotes
+
+Use a connected PAPER client. If needed, call `client.ws_connect()` first. Subscribe to the symbols from the monitor you created above. For ATM selection, supply `spot_price` when creating the monitor or use a fresh underlying tick.
+
+```python
+joined = client.ws_subscribe(monitor.symbols)
+try:
+    for update in monitor.updates(interval_seconds=1, samples=10):
+        if update["status"] == "UNAVAILABLE":
+            print(update["reason"])
+            continue
+        print(update["combined_premium"], update["synthetic_futures_price"])
+        print(update["change"])
+finally:
+    if joined:
+        client.ws_unsubscribe(list(joined))
+```
+
+Each sample reads the quote cache once. The first valid sample sets the baseline for `change`. Omit `samples` to continue until you break the loop. The monitor polls the latest values and can repeat unchanged quotes. It leaves existing tick callbacks alone.
+
+- A missing or stale leg produces `UNAVAILABLE`. The next sample retries. A direct `monitor.snapshot()` raises `MarketDataUnavailableError` instead.
+- `max_age_seconds` limits both cache age and trade age. Optional `max_skew_seconds` limits the gap between the oldest and newest leg trades. Supplied prices bypass time checks.
+- Premium or Delta selection may need quotes when creating the monitor. Supply fresh prices to each offline snapshot separately. After the first contract expires, create a new monitor.
+
+Run `python3 checks/check_option_strategy_monitor.py` from the BreezeX folder to replay two price updates without credentials.
+
+## Scenario analysis and expiry simulation
+
+**Phase 11, Point 26 · BreezeX 0.12.0.** Compare the same position at different underlying prices, times and implied volatilities. Both methods return a pandas DataFrame and place no orders. Each call selects the contracts once, so a hypothetical price move will not change the strikes.
+
+### What happens before expiry?
+
+This example uses a PAPER client with matching NIFTY contracts. Both entry premiums are ₹100. The example assumes 20% annual IV and a 6% annual risk-free rate.
+
+```python
+from breezex import OptionStrategyEngine
+
+engine = OptionStrategyEngine(risk_free_rate=0.06)
+plan = engine.straddle("NIFTY", strike=25000)
+rows = plan.resolve_legs(client)
+prices = {row["symbol"]: 100 for row in rows.values()}
+levels = [24700, 25000, 25300]
+
+grid = plan.scenario_analysis(
+    client, spot_prices=levels, premiums=prices,
+    days_forward=[0, 1], iv=0.20, iv_shifts=[0, 0.02],
+    total_costs=0
+)
+print(grid[["valuation_time", "iv_shift", "spot", "pnl"]])
+```
+
+Three prices × two times × two IV assumptions produce 12 rows. A shift of 0.02 raises IV from 20% to 22%. The model price at day zero can differ from your entry premium. To infer each option's starting IV from its premium, omit `iv` and supply today's `spot_price` or use a fresh underlying tick.
+
+### What happens at settlement?
+
+```python
+expiry = plan.simulate_expiry(client, settlement_prices=levels, premiums=prices)
+print(expiry[["spot", "gross_pnl", "total_costs", "pnl"]])
+print(expiry.iloc[0]["leg_pnl"])
+```
+
+| Settlement | Long straddle P&L for 65 units before costs |
+|---:|---:|
+| 24,700 | +₹6,500 |
+| 25,000 | −₹13,000 |
+| 25,300 | +₹6,500 |
+
+At 24,700 the put pays ₹300 per unit and the call expires worthless. After the ₹200 combined premium, the result is ₹100 × 65 = ₹6,500.
+
+### Inputs and limits
+
+- `spot_price` is the starting market price used for selection or IV inference. `spot_prices` and `settlement_prices` are hypothetical prices. Pass one value, a list or a tuple.
+- `days_forward` counts calendar days from `as_of` (default now). Fractional days are allowed. Use `simulate_expiry()` for the scheduled close of the earliest expiry.
+- Supply `premiums` keyed by trading symbol for your entry prices. If omitted, fresh cached quotes become the baseline. Set `total_costs` once for the whole position. Each row includes marks in `leg_prices`, signed pre-cost contributions in `leg_pnl` and net rupee P&L in `pnl`.
+- Options settling at the scenario time use intrinsic value. Options still open use the [European Black–Scholes model with dividends](https://math.osu.edu/~ban.1/5632/black_scholes.pdf). Supply `risk_free_rate` for these options and optionally `dividend_yield`. IV can be a single annual decimal or a mapping keyed by option trading symbol.
+- For calendars and diagonals, the far option retains modeled value when the near leg settles. Scenarios stop at the first expiry. They do not simulate later rolls, early exits or fills.
+
+Run `python3 checks/check_option_strategy_scenarios.py` from the BreezeX folder to reproduce the example offline without credentials.
+
+## Execution sequencing and partial fills
+
+**Phase 11, Point 27 · BreezeX 0.12.0.** BreezeX stages each option order in a temporary PAPER book. It publishes the basket only after all legs fill in full and the final checks pass. An incomplete entry opens no positions. A blocked exit leaves the existing basket open.
+
+### Choose the leg order
+
+Use an inactive strategy with signal rules configured. In this example, `bot` already has a NIFTY strategy named `"trend"`. The strikes are illustrative.
+
+```python
+from breezex import OptionStrategyEngine
+
+plan = OptionStrategyEngine().ratio_spread("NIFTY", strikes=[25000, 25050])
+bot.set_multileg_execution(
+    "trend", client, **plan.to_automation_kwargs(),
+    sequence="BUY_FIRST", require_depth=True
+)
+settings = bot.get_auto_execution("trend")
+print(settings["entry_sequence"])  # ('long_call', 'short_call')
+print(settings["exit_sequence"])   # ('short_call', 'long_call')
+```
+
+| Sequence | Entry | Exit |
+|---|---|---|
+| `"BUY_FIRST"` (default) | Buy long options before selling short options | Buy back shorts before selling longs |
+| `"AS_DEFINED"` | Use leg declaration order | Reverse declaration order |
+| A list such as `["long_call", "short_call"]` | Use each leg name exactly once in the listed order | Reverse that list |
+
+The execution report's `execution_sequence` shows the processing order. The `legs` dictionary keeps its original order so existing code can look up each leg by name.
+
+### Check liquidity before publishing paper fills
+
+With `require_depth=True`, subscribe to quotes and depth for every selected contract on a connected socket. Keep the underlying feed and strategy polling active as usual.
+
+```python
+preview = bot.preview_multileg_contracts("trend", spot_price=25000)
+symbols = [leg["contract"]["symbol"] for leg in preview.values()]
+client.ws_subscribe(symbols)
+client.ws_subscribe(symbols, feed="depth")
+```
+
+BreezeX checks fresh asks at or below the buy limit and bids at or above the sell limit. The paper limit is the cached last traded price. It counts whole lots and checks depth again before committing. The default `require_depth=False` keeps quote-only simulation. Neither mode sends live orders.
+
+### Read a blocked result
+
+If a two-lot order needs 130 units and only 65 are available, the event's `execution` report shows `status="BLOCKED"`, `reason="PARTIAL_LIQUIDITY"`, `requested_quantity=130`, `observed_quantity=65` and `filled_quantity=0`. Inspect `failed_leg` for the contract label. A preflight block has `rollback=False`. If BreezeX discards staged fills, `rollback=True`.
+
+Other reasons include `DEPTH_UNAVAILABLE`, `NO_LIQUIDITY` and `INCOMPLETE_FILL`. Use `bot.get_execution_journal("trend", status="BLOCKED")` to review failures. A later eligible signal can try again. There is no automatic resubmission of a remainder. Displayed depth does not guarantee a broker fill.
+
+Run `python3 checks/check_option_strategy_execution.py` from the BreezeX folder to replay insufficient liquidity, a later complete entry and a full exit offline.
+
+## Automatic Delta hedging
+
+**Phase 11, Point 30 · BreezeX 0.12.0.** Enable this optional PAPER rule to offset some of an option basket's sensitivity to the underlying price. BreezeX calculates the signed Delta of the open options, then buys or sells whole lots of a listed future on the same underlying. The default target is zero Delta.
+
+### Configure a hedge
+
+This example assumes an inactive NIFTY strategy called `trend` with signal rules, a PAPER client, a fresh instrument master and a connected quote feed. Use a listed option strike. The sample volatility and rate are annual decimals.
+
+```python
+from breezex import OptionStrategyEngine
+
+plan = OptionStrategyEngine().straddle("NIFTY", strike=25000, lots=2)
+bot.set_multileg_execution("trend", client, **plan.to_automation_kwargs())
+
+hedge = bot.set_delta_hedging(
+    "trend", max_lots=2, risk_free_rate=0.06, iv=0.20,
+    target_delta=0, delta_band=10, cooldown_seconds=30, expiry=0
+)
+future = hedge["contract"]["symbol"]
+options = bot.preview_multileg_contracts("trend", spot_price=25000)
+symbols = ["NIFTY", future] + [leg["contract"]["symbol"] for leg in options.values()]
+client.ws_subscribe(symbols)
+```
+
+Wait for fresh quotes, start the strategy and keep running signal cycles. If you enabled `require_depth=True`, subscribe to depth for the future and options too. The rule uses local paper orders only.
+
+| Setting | How it works |
+|---|---|
+| `max_lots` | Required positive cap on the absolute futures position. A reversal can trade more lots than this cap. |
+| `expiry` | Futures expiry index or date. The contract is pinned when configured. Choose one expiring on or after the options. There is no automatic rollover. |
+| `target_delta` | Desired signed exposure in underlying units, including the hedge |
+| `delta_band` | Leave the hedge alone when the distance from the target is within this many Delta units |
+| `cooldown_seconds` | Minimum wait after a hedge fill before another adjustment. Basket exits bypass the wait. |
+| `iv` | Optional common IV. Omit to infer each option's IV from its premium. Supply `risk_free_rate` and optionally `dividend_yield`. |
+
+### Inspect the position
+
+```python
+state = bot.get_delta_hedging("trend")
+print(state["option_delta"], state["lots"], state["net_delta"])
+```
+
+The model treats one futures unit as one Delta. For example, an option Delta of +91.88 and one short lot of 65 units give a net Delta of +26.88. A second short lot would move it to −38.12, farther from zero. The rule changes lots only when the adjustment improves proximity to the target. The lot size, cap and cooldown can leave the position outside the band.
+
+- A required initial hedge is staged with the options. A failed order blocks the entire entry. Later adjustments trade only the difference. Check the execution journal for `DELTA_HEDGE` events and blocked reasons.
+- A full basket exit closes the hedge too. After an individual leg exit, the next eligible cycle evaluates the remaining position. Gross rupee protection includes hedge P&L. Combined option premium rules exclude futures.
+- Keep the strategy running. Missing quotes, unavailable IV, risk limits or rejected orders can prevent adjustments. Hedging does not remove volatility, time decay or futures basis risk.
+- Call `bot.clear_delta_hedging("trend")` while stopped and flat to remove the rule. The name `delta_hedge` is reserved for the futures leg when enabled.
+
+Run `python3 checks/check_option_strategy_delta_hedging.py` from the BreezeX folder for a synthetic replay with no cooldown or broker connection.
+
+## Options strategy optimization
+
+**Phase 11, Point 34 · BreezeX 0.12.0 · Offline.** Use the same historical candles and entry rule to compare exit settings and position sizes. Run `python3 checks/check_option_strategy_optimization.py` from the BreezeX directory for a complete synthetic example.
+
+### Which target worked best in this example?
+
+The helper below loads six invented candles for a bull call spread, the entry rule, lot size and margin. For your own data, build the same inputs using [options strategy backtesting](#options-strategy-backtesting).
+
+```python
+from checks.check_option_strategy_optimization import example
+
+plan, engine, candles, settings = example()
+search = plan.optimize(
+    engine, candles,
+    {"target": [50, 75, None]},
+    objective="net_pnl",
+    **settings,
+)
+print(search["trials"][["rank", "params", "net_pnl", "max_drawdown", "status"]])
+
+if search["best_result"] is not None:
+    baseline = plan.backtest(engine, candles, **settings)
+    comparison = engine.compare_strategies({
+        "baseline": baseline,
+        "selected": search["best_result"],
+    })
+    print(comparison[["rank", "net_pnl", "return_pct"]])
+```
+
+| Target in rupees | Net P&L on these candles |
+| --- | ---: |
+| 50 | ₹71 |
+| 75 | ₹21 |
+| No target | −₹29 |
+
+The target triggers at a candle close and the exit fills at the next open. That explains why the ₹50 trigger produced ₹71 after brokerage. The winning settings describe this sample only. Test them on a separate period before drawing conclusions.
+
+### Compare more settings
+
+- Try `{"stop_loss": [25, 50], "target": [50, 75], "lots_multiplier": [1, 2]}` for eight combinations. Stops and targets use gross basket P&L in rupees. A multiplier of 2 doubles every leg's lots, preserving the ratio. It also doubles the signed `net_premium` used by signal rules.
+- Use `objective="max_drawdown"` to prefer smaller drawdowns. The default ranks by highest `return_pct`. Equal scores retain grid order.
+- Use `max_runs` to cap the grid, `workers=2` for parallel trials and `min_trades` to require a minimum number of completed baskets. The default minimum is one. If nothing qualifies, `best_params` and `best_result` are `None`.
+- The engine equivalent is `engine.optimize_option_strategy(plan, candles, param_grid, **settings)`. Replay the selected settings with `plan.backtest(engine, candles, **settings, **search["best_params"])` when a winner exists. Contracts and candle dates remain fixed across trials.
+
+## Options strategy backtesting
+
+**Phase 11, Point 33 · BreezeX 0.12.0 · Offline.** Replay a fixed options basket with historical premium candles. Try this synthetic bull call spread from the BreezeX directory with `python3 checks/check_option_strategy_backtest.py`. No login or broker connection is needed.
+
+```python
+import pandas as pd
+from breezex import BacktestEngine, OptionStrategyEngine
+
+def bars(prices):
+    times = pd.date_range("2026-01-27 15:26", periods=4, freq="min")
+    return pd.DataFrame(dict(timestamp=times, open=prices, high=prices,
+                             low=prices, close=prices))
+
+plan = OptionStrategyEngine().vertical_spread(
+    "DEMO", strikes=[100, 110], expiry="2026-01-27"
+)
+candles = {"long_call": bars([9, 10, 13, 15]), "short_call": bars([4, 5, 6, 7])}
+engine = BacktestEngine(mode="POSITIONAL", brokerage=1)
+engine.set_entry_conditions(("net_premium", "==", 5))
+result = plan.backtest(engine, candles, lot_size=25, margins={"short_call": 500})
+
+print(result[["timestamp", "net_premium", "EQUITY", "EXIT_REASON"]])
+print(result.NET_PNL.iloc[-1])
+print(engine.get_backtest_report(result))
+```
+
+**Read the result.** The first close signals entry. At the next open the spread costs 10 − 5 = 5 points. At expiry the spread closes at 15 − 7 = 8 points. The gain is 3 × 25 = ₹75. Four fills cost ₹4 in this example, leaving **₹71 net**.
+
+**Use your own history.** Check `plan.get_legs()` for the exact keys. Supply one matching OHLC DataFrame per option, with identical candle intervals, the historical lot size and a margin per lot for each short leg. Specify `expiry="YYYY-MM-DD"` in the backtest if the plan uses a relative expiry. You can also call `engine.run_option_strategy_backtest(plan, candles, ...)`.
+
+- `net_premium` adds long premiums and subtracts short premiums, weighted by lots. A short straddle has a negative value. Each leg also has a close column such as `long_call_close`.
+- Pass synchronized underlying candles as `signal_data` to use their OHLC for signals. Otherwise OHLC comes from the first leg.
+- Optional `stop_loss` and `target` use gross open basket P&L in rupees at candle close. The next open can gap beyond the threshold. Inspect `result.attrs["trades"]` for fills and `result.attrs["contracts"]` for contract details.
+- Use at least two fixed-strike option legs with one shared expiry. Choose contracts using information available before replay. This method does not fetch prices, infer historical strikes, replay automatic adjustments or simulate stock holdings and mixed expiries.
+
+## Rule-based adjustments and re-entry
+
+**Phase 11, Point 32 · BreezeX 0.12.0 · PAPER only.** Try the complete offline example from the BreezeX directory with `python3 checks/check_option_strategy_adjustments.py`.
+
+Suppose a short straddle opens when NIFTY is at 25,000. At 25,040 or above, move the put strike up 50 points. At 24,970 or below, move the call strike down 50 points. The trigger distance and strike change can differ. These numbers illustrate the API.
+
+Start with an inactive, flat NIFTY strategy named `trend` with BUY and SELL rules on `bot` and a PAPER client.
+
+```python
+from breezex import OptionStrategyEngine
+
+plan = OptionStrategyEngine().straddle("NIFTY", direction="SHORT", strike=25000)
+bot.set_multileg_execution("trend", client, **plan.to_automation_kwargs())
+bot.set_combined_premium_protection("trend", target=20)
+bot.set_reentry_rules("trend", cooldown_seconds=60, max_trades=3)
+bot.set_adjustment_rules(
+    "trend",
+    rules={
+        "UP": {"move": 40, "shifts": {"put": 50}},
+        "DOWN": {"move": 30, "shifts": {"call": -50}},
+    },
+    max_adjustments=1,
+    reentry_after=["PREMIUM_TARGET"],
+)
+```
+
+**Before a move**, keep signal polling and quotes active. After entry, use `bot.preview_roll("trend", direction="UP")` and the corresponding `"DOWN"` preview to subscribe to replacement contracts as shown below. Choose either adjustment rules or automatic rolling for a basket.
+
+**On a move**, all legs must still be open. The simulator closes and reopens the entire basket, including unchanged strikes. A successful adjustment resets the reference spot and protection levels and counts as a trade. A blocked replacement leaves the basket intact. The optional `cooldown_seconds` in `set_adjustment_rules()` spaces adjustments within one open basket.
+
+**After a full exit**, the example allows another entry using the latest strikes only after a combined premium target, a 60-second wait and a fresh BUY signal. The daily limit includes the original entry and adjustments. Omitting `reentry_after` blocks all same-day re-entry. Allowed reasons are `SIGNAL`, `STOPLOSS`, `TRAILING_STOPLOSS`, `TARGET`, `PREMIUM_STOPLOSS`, `PREMIUM_TARGET`, `LEG_STOPLOSS` and `LEG_TARGET`. Risk and manual exits block same-day re-entry under this policy.
+
+Inspect `bot.get_adjustment_rules("trend")` and `bot.get_reentry_status("trend")`. Clear the policy with `bot.clear_adjustment_rules("trend")` while inactive and flat.
+
+## Automatic strike rolling and expiry rollover
+
+**Phase 11, Point 31 · BreezeX 0.12.0 · PAPER only.** A roll closes an open basket and opens replacement contracts. All options must share an expiry and all legs must still be open.
+
+Try both examples offline from the BreezeX directory with `python3 checks/check_option_strategy_roll.py`.
+
+### Configure a roll before starting the strategy
+
+This example assumes an inactive, flat NIFTY strategy named `trend` with signal rules configured on `bot` and a PAPER client. Choose a listed strike.
+
+```python
+from breezex import OptionStrategyEngine
+
+plan = OptionStrategyEngine().straddle("NIFTY", direction="SHORT", strike=25000)
+bot.set_multileg_execution("trend", client, **plan.to_automation_kwargs())
+bot.set_auto_roll("trend", strike_move=50, rollover_days=0,
+                  rollover_time="14:30", max_rolls=2, cooldown_seconds=60)
+```
+
+- **Strike move** — If spot starts at 25,000 and reaches 25,050, both strikes move up 50 points. A drop to 24,950 moves them down 50 instead. Even a larger jump moves each strike one step. The new spot becomes the reference after a fill.
+- **Expiry rollover** — On expiry day from 14:30 IST, the next eligible cycle keeps the strikes and selects the next listed expiry. Use `rollover_days=1` for one calendar day earlier. Expiry takes priority if both rules trigger.
+- **Limits** — Both rules share two rolls per open basket with at least 60 seconds between rolls. Replacements count toward trade limits. Omit either trigger to enable only the other.
+
+### Subscribe to replacement quotes
+
+After entry, preview prospective contracts during market hours. Keep the original subscriptions active and refresh previews after each roll. Supply depth too if your execution settings require it.
+
+```python
+for request in ({"direction": "UP"}, {"direction": "DOWN"}, {"next_expiry": True}):
+    preview = bot.preview_roll("trend", **request)
+    if preview:
+        symbols = [leg["contract"]["symbol"] for leg in preview["legs"].values()]
+        if preview["future"]:
+            symbols.append(preview["future"])
+        client.ws_subscribe(symbols)
+
+print(bot.get_auto_roll("trend"))
+```
+
+Keep signal polling running. A missing quote, changed lot size or rejected replacement leaves the original PAPER basket intact. Check the execution journal for blocked attempts and completed rolls. Protection levels restart from the replacement fills. Use `bot.clear_auto_roll("trend")` when inactive and flat to disable rolling.
+
+## Individual leg stops and targets
+
+**Phase 11, Point 29 · BreezeX 0.12.0.** Set a stop-loss, a target or both for a named option in a PAPER basket. Each rule uses that leg's own filled premium, regardless of the number of lots. Keep the strategy running with fresh quotes and ongoing signal cycles. These local rules do not place standing broker orders.
+
+**Choose what closes.** The default `exit_scope="BASKET"` closes the whole basket when that leg triggers. Use `exit_scope="LEG"` to close only the triggered leg. Closing a hedge alone can leave an uncovered short option. Review the remaining exposure before choosing individual exits.
+
+### Give a short call and put different rules
+
+The example assumes an inactive NIFTY strategy named `trend` with signal rules configured on `bot` and a PAPER client. Use a listed strike. Check `plan.get_legs()` for the exact leg names.
+
+```python
+from breezex import OptionStrategyEngine
+
+plan = OptionStrategyEngine().straddle("NIFTY", direction="SHORT", strike=25000)
+bot.set_multileg_execution("trend", client, **plan.to_automation_kwargs())
+
+bot.set_leg_protection("trend", "call", stoploss=10, exit_scope="LEG")
+bot.set_leg_protection("trend", "put", target=25, unit="PERCENT", exit_scope="LEG")
+```
+
+| Leg | Entry | Rule | Trigger | Gross result for 65 units |
+|---|---:|---|---:|---:|
+| Short call | 100 | 10-point stop | 110 or higher | −₹650 at 110 |
+| Short put | 80 | 25% target | 60 or lower | +₹1,300 at 60 |
+
+If both fill at those prices, the combined gross result is +₹650 before costs. For a long option the stop is below entry and the target is above it. The rule checks the latest premium, so a price jump can result in a different fill.
+
+### Inspect or remove rules
+
+```python
+print(bot.get_leg_protection("trend"))           # All configured legs
+print(bot.get_leg_protection("trend", "call"))   # One rule
+```
+
+- Set or clear rules only while stopped and flat. Calling `set_leg_protection()` again replaces that leg's rule. Use `bot.clear_leg_protection("trend", "call")` for one leg or `bot.clear_leg_protection("trend")` for all.
+- Inspect `entry_premium`, `current_premium`, `stop_premium`, `target_premium` and `triggered` after entry. A closed leg's levels reset. A new entry calculates fresh thresholds.
+- `event["triggered_legs"]` identifies each trigger. Simultaneous individual exits are staged together. A basket rule or a strategy risk exit takes priority over an individual exit.
+- An individual exit needs a fresh quote for the leg being closed. A basket exit needs all remaining quotes. A blocked trigger stays pending through retries and saved-state recovery.
+- After an individual exit, inspect `bot.get_auto_execution("trend")["active_legs"]`. Closed legs contribute their realized result to rupee and combined premium protection. Re-entry waits until the last leg closes.
+- The execution report's `gross_pnl` covers only the legs filled on that exit. The protection event's `gross_pnl` includes closed legs and remaining positions when all quotes are available.
+
+Run `python3 checks/check_option_strategy_leg_protection.py` from the BreezeX folder to replay the two exits offline without credentials.
+
+## Combined premium stops and targets
+
+**Phase 11, Point 28 · BreezeX 0.12.0.** Set a stop-loss, a target or both on a same-expiry PAPER option basket. When a threshold is reached, the strategy attempts to close all legs together. This is a local exit rule. Keep the strategy running, poll signal cycles and maintain fresh quotes for every leg.
+
+### Protect a short straddle
+
+Suppose a short call sells for 100 points and a short put sells for 80. The entry premium is 180. A 20-point stop triggers at 200 and a 30-point target triggers at 150.
+
+The example assumes an inactive NIFTY strategy called `trend` with signal rules already configured on `bot`. Use a PAPER client and a listed strike.
+
+```python
+from breezex import OptionStrategyEngine
+
+plan = OptionStrategyEngine().straddle("NIFTY", direction="SHORT", strike=25000)
+bot.set_multileg_execution("trend", client, **plan.to_automation_kwargs())
+bot.set_combined_premium_protection("trend", stoploss=20, target=30)
+```
+
+The inputs are **distances from the filled entry premium**. BreezeX calculates the levels after a complete entry.
+
+| Basket | Entry | Stop at 20 points | Target at 30 points |
+|---|---:|---:|---:|
+| Short straddle (credit) | 180 | 200 or higher | 150 or lower |
+| Long straddle (debit) | 180 | 160 or lower | 210 or higher |
+
+To use percentages instead, replace the rule before starting the strategy.
+
+```python
+bot.set_combined_premium_protection("trend", stoploss=10, target=25, unit="PERCENT")
+```
+
+A 180-point credit now has a stop at 198 and a target at 135. Percentage mode blocks zero-net-premium entries because there is no percentage base. Point mode supports them.
+
+### Check the active levels
+
+```python
+state = bot.get_combined_premium_protection("trend")
+print(state["entry_premium"], state["current_premium"])
+print(state["stop_premium"], state["target_premium"], state["triggered"])
+```
+
+- For a spread, subtract sold premium from bought premium using the smallest whole lot ratio. Buying two lots at 100 and selling four at 40 gives 100 − 2 × 40 = 20 debit points. The unsigned `combined_premium` monitor would show 180. The protection rule uses the net 20.
+- A net credit is displayed as positive at entry. A falling credit benefits the position. The display keeps the entry convention even if the net value crosses zero.
+- `set_auto_protection()` still measures basket P&L in rupees. You can combine both rules. Risk exits take priority, then rupee limits, then premium limits.
+- A missing or stale quote prevents a new premium decision. A blocked triggered exit stays pending across polls and saved-state recovery until it can exit or the basket is closed externally. Actual simulated fills can occur beyond the trigger level.
+- Check `bot.get_execution_journal("trend")` for `PREMIUM_STOPLOSS` or `PREMIUM_TARGET`. Levels reset after exit. To remove the rule, call `bot.clear_combined_premium_protection("trend")` while stopped and flat.
+
+Run `python3 checks/check_option_strategy_premium_protection.py` from the BreezeX folder to replay both directions offline.
+
+## Strategy automation
+
+[Back to the guide](#features) · [Practice strategy](#quick-start)
+
+BreezeX 0.11.0 includes all 25 Phase 10 points. Start with a single strategy and PAPER orders. Then explore [watchlists](#multi-instrument-scanning-and-watchlists), [multi-leg options](#multi-leg-options-automation), [parallel execution](#simultaneous-multi-strategy-execution) and [crash recovery](#strategy-state-persistence-and-crash-recovery). [LIVE automation](#paper-and-live-automation-modes) requires explicit confirmation.
+
 `StrategyEngine` supports the existing indicator methods and requires no
 credentials for offline use. Registration alone does not start feeds or place orders.
 
@@ -783,7 +3279,7 @@ engine.run_signal_cycle(client, print)
   and position limits apply per leg. If a manual change leaves only some
   legs open, automatic exits are blocked. Reconcile the remaining positions
   manually before continuing.
-- This PAPER model assumes full fills at cached LTPs. It does not model
+- This PAPER model fills at cached LTPs. Optional [depth checks](#execution-sequencing-and-partial-fills) can block the basket. It does not model
   short-option margin, fees, slippage, real-world partial fills, rollover
   or expiry settlement. Use fixed lots and close positions before expiry.
 
@@ -1195,6 +3691,8 @@ editable installation to exercise all 25 offline strategy demos. See the
 commands, integration scenarios and the limits of simulated broker testing.
 
 ## Backtesting guide
+
+[Back to the guide](#features) · [Practice strategy](#quick-start)
 
 See [Phase 9 validation](docs/VALIDATION_PHASE9.md) for test coverage and limitations.
 The 0.9.0 release predates backtesting.
@@ -2243,6 +4741,8 @@ are available through both the standalone engine and the strategy client.
 
 ## Technical indicator framework
 
+[Back to the guide](#features) · [Practice strategy](#quick-start)
+
 Use the standalone engine without credentials or call the same methods on
 an existing `BreezeX` client. The calculations make no broker requests.
 
@@ -3093,6 +5593,8 @@ same client. See [execution safety and limits](docs/PHASE6.md#point-13--duplicat
 
 ## Authentication
 
+[Back to the guide](#features) · [Practice strategy](#quick-start)
+
 BreezeX talks directly to Breeze. MCP is optional. Creating a client loads credentials
 locally and checks the public instrument cache. The first authenticated REST request or WebSocket connection logs in. Each client caches its own session.
 
@@ -3234,6 +5736,8 @@ return the status dictionaries described above.
 
 ## Market data
 
+[Back to the guide](#features) · [Practice strategy](#quick-start)
+
 ```python
 from breezex import BreezeX
 
@@ -3266,6 +5770,8 @@ Account reads include get_positions(), get_holdings(), get_orderbook() for today
 by default, get_funds() and get_margins(). Fields follow Breeze responses.
 
 ## Advanced position management
+
+[Back to the guide](#features) · [Practice strategy](#quick-start)
 
 **Calling `get_positions()` without arguments reads the broker account even in PAPER mode.**
 This preserves the original broker DataFrame for existing strategies. To get a
@@ -4030,6 +6536,8 @@ See [Phase 7 validation](docs/VALIDATION_PHASE7.md), [Phase 6 validation](docs/V
 
 ## NSE symbol mapping
 
+[Back to the guide](#features) · [Practice strategy](#quick-start)
+
 ```python
 from breezex import BreezeX
 
@@ -4345,3 +6853,15 @@ See [timeframes and candle accuracy](docs/PHASE3.md#timeframes-and-candle-accura
 Enable [persistent historical caching](docs/PHASE3.md#historical-caching) with `use_cache=True` on either history method. Use `refresh_cache=True` for broker corrections.
 
 See [Phase 4](docs/PHASE4.md) for option chains, strike selection, put-call ratios, Max Pain, implied volatility and Greeks.
+
+## Notes
+
+- Check the last trade time before acting on a quote. A market can be closed even when a request succeeds.
+- Keep credentials and account responses private. See [authentication](#authentication) and [handling exceptions](#handling-exceptions) for troubleshooting.
+- Use [offline validation](#offline-validation) and PAPER mode to test changes before considering real orders.
+
+## License
+
+BreezeX is distributed under the [MIT License](LICENSE).
+
+[Back to features](#features) · [Method examples](#key-functionalities) · [Practice strategy](#quick-start)

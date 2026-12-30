@@ -1,7 +1,8 @@
 """Option chain alignment and ATM selection."""
 from math import isfinite
 
-from . import api, contracts, greeks, max_pain, pcr, quotes, trading_calendar, volatility
+from . import api, contracts, greeks, iv_analysis, max_pain, oi_buildup, pcr, quotes, trading_calendar, volatility
+from .iv_statistics import IVStatistics
 from .symbol_mapper import tables
 from .expiry import resolve_index
 from .pricing import _number as positive_price
@@ -31,6 +32,7 @@ def _detail(row, args, side):
         change = None
     return {
         "strike_price": strike, "LTP": quotes._number(row.get("ltp")),
+        "Previous Close": quotes._number(row.get("previous_close")),
         "OI": quotes._number(row.get("open_interest"), quantity=True),
         "Volume": quotes._number(row.get("total_quantity_traded"), quantity=True),
         "Change in OI": change, "Bid": book["bid"], "Ask": book["ask"],
@@ -39,7 +41,81 @@ def _detail(row, args, side):
     }
 
 
-class OptionsMixin:
+class OptionsMixin(IVStatistics):
+    @staticmethod
+    def custom_strategy(symbol, **settings):
+        """Build a custom PAPER option plan without a fixed leg limit."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine().custom_strategy(symbol, **settings)
+
+    @staticmethod
+    def synthetic_futures(symbol, **settings):
+        """Build a PAPER synthetic long or short using matched options."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine().synthetic_futures(symbol, **settings)
+
+    @staticmethod
+    def covered_call(symbol, **settings):
+        """Plan a covered call on an existing NSE stock position."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine().covered_call(symbol, **settings)
+
+    @staticmethod
+    def protective_put(symbol, **settings):
+        """Plan a protective put on an existing NSE stock position."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine().protective_put(symbol, **settings)
+
+    @staticmethod
+    def ratio_spread(symbol, **settings):
+        """Build a PAPER call or put ratio spread or backspread."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine().ratio_spread(symbol, **settings)
+
+    @staticmethod
+    def calendar_spread(symbol, **settings):
+        """Build a PAPER calendar or diagonal spread without fetching prices."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine().calendar_spread(symbol, **settings)
+
+    @staticmethod
+    def credit_spread(symbol, **settings):
+        """Build a PAPER bull put or bear call spread without fetching prices."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine().credit_spread(symbol, **settings)
+
+    @staticmethod
+    def vertical_spread(symbol, **settings):
+        """Build a PAPER bull call or bear put spread without fetching prices."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine().vertical_spread(symbol, **settings)
+
+    @staticmethod
+    def iron_butterfly(symbol, **settings):
+        """Build an offline PAPER iron butterfly with the standard options defaults."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine().iron_butterfly(symbol, **settings)
+
+    @staticmethod
+    def iron_condor(symbol, **settings):
+        """Build an offline PAPER iron condor with the standard options defaults."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine().iron_condor(symbol, **settings)
+
+    @staticmethod
+    def strangle(symbol, *, direction="LONG", steps=1, call_strike=None, put_strike=None,
+                 name=None, **settings):
+        """Build a PAPER strangle draft without accessing the client session."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine(**settings).strangle(
+            symbol, direction=direction, steps=steps, call_strike=call_strike, put_strike=put_strike, name=name)
+
+    @staticmethod
+    def straddle(symbol, *, direction="LONG", strike="ATM", name=None, **settings):
+        """Build a PAPER straddle draft without reading or changing the client session."""
+        from .option_strategy import OptionStrategyEngine
+        return OptionStrategyEngine(**settings).straddle(symbol, direction=direction, strike=strike, name=name)
+
     @staticmethod
     def calculate_greeks(spot_price, strike, option_type, expiry, *, risk_free_rate,
                          iv=None, option_price=None, dividend_yield=0.0, as_of=None, is_index=True):
@@ -81,6 +157,23 @@ class OptionsMixin:
             is_index = getattr(chain, "attrs", {}).get("is_index")
         return volatility.chain_iv(chain, risk_free_rate, dividend_yield, as_of, is_index)
 
+    def get_iv_skew(self, Underlying, exchange="INDEX", expiry=0, num_strikes=None, *,
+                    risk_free_rate, dividend_yield=0.0, target_delta=.25, tolerance=.05):
+        """Fetch one IV chain and compare its OTM wings."""
+        iv_analysis.validate_skew(target_delta, tolerance)
+        chain = self.get_iv_chain(Underlying, exchange, expiry, num_strikes,
+                                  risk_free_rate=risk_free_rate, dividend_yield=dividend_yield)
+        return self.calculate_iv_skew(chain, target_delta=target_delta, tolerance=tolerance)
+
+    def get_iv_term_structure(self, Underlying, exchange="INDEX", expiries=(0, 1), *,
+                              risk_free_rate, dividend_yield=0.0, max_snapshot_seconds=60):
+        """Fetch one ATM snapshot per expiry and compare their implied volatilities."""
+        iv_analysis.validate_span(max_snapshot_seconds)
+        dates = iv_analysis.expiry_list(expiries)
+        chains = [self.get_iv_chain(Underlying, exchange, expiry, 0, risk_free_rate=risk_free_rate,
+                                    dividend_yield=dividend_yield) for expiry in dates]
+        return self.calculate_iv_term_structure(chains, max_snapshot_seconds=max_snapshot_seconds)
+
     def get_iv_chain(self, Underlying, exchange="INDEX", expiry=0, num_strikes=None, *,
                      risk_free_rate, dividend_yield=0.0):
         """Get an advanced chain with annual decimal IVs and ATM summary in attrs."""
@@ -102,6 +195,17 @@ class OptionsMixin:
         """Calculate from one advanced option chain without further requests."""
         return max_pain.calculate(chain, allow_partial)
 
+
+    def get_oi_buildup(self, Underlying, exchange="INDEX", expiry=0, num_strikes=None, *, previous_chain=None):
+        """Classify premium and OI changes for calls and puts on one expiry."""
+        pcr.validate_window(num_strikes)
+        _, chain = self.get_advanced_option_chain(Underlying, exchange, expiry)
+        return self.calculate_oi_buildup(chain, num_strikes, previous_chain=previous_chain)
+
+    @staticmethod
+    def calculate_oi_buildup(chain, num_strikes=None, *, previous_chain=None):
+        """Analyse a saved advanced option chain without making broker requests."""
+        return oi_buildup.calculate(chain, num_strikes, previous_chain)
 
     def get_pcr(self, Underlying, exchange="INDEX", expiry=0, num_strikes=None):
         """Return OI and volume PCR totals and strike-wise ratios for one expiry."""

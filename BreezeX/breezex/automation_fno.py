@@ -8,6 +8,7 @@ from .automation_execution import PaperExecution
 from .exceptions import BreezeXError, ValidationError
 from .instrument_frame import _frame
 from .pricing import _number
+from .option_selection import active_expiries, select_strike
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,9 +69,7 @@ class Route:
             raise ValidationError("No listed contracts for this underlying and product.")
         index = rows.iloc[0].instrument_name.endswith("IDX")
         now = calendar._now()
-        dates = sorted(day for day in set(rows.expiry.dt.date) if day > now.date() or
-                       (day == now.date() and now.time() < calendar.session_close(
-                           day, "NFO", day if index else None)))
+        dates = active_expiries(rows, now, index)
         expiry = self.expiry
         if type(expiry) is int:
             if expiry >= len(dates):
@@ -94,16 +93,8 @@ class Route:
                         raise ValidationError("Underlying quote precedes the signal candle close.")
                     spot_price = tick["ltp"]
                 spot = _number(spot_price)
-                ladder = sorted(set(Decimal(str(k)) for k in rows.strike_price))
-                if not ladder:
-                    raise ValidationError("No strikes available for this option side.")
-                atm = min(ladder, key=lambda k: abs(k - spot))
-                direction = 1 if (self.product == "CALL") == (strike == "OTM") else -1
-                offset = 0 if strike == "ATM" else direction * self.steps
-                position = ladder.index(atm) + offset
-                if not 0 <= position < len(ladder):
-                    raise ValidationError("Insufficient listed strikes for this selection.")
-                strike = ladder[position]
+                side = "CE" if self.product == "CALL" else "PE"
+                strike = select_strike(rows.strike_price, side, strike, self.steps, spot)
             rows = rows[rows.strike_price == float(strike)]
         if len(rows) != 1:
             raise ValidationError("Expected one listed NFO contract.")
